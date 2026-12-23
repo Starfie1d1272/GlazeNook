@@ -1,12 +1,19 @@
 param(
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
     [ValidateSet('32','64','Both')][string]$Architecture = 'Both',
+    [string]$CMakeExecutable = 'cmake',
+    [string]$NinjaExecutable = '',
     [switch]$IncludeVerification
 )
 $ErrorActionPreference = 'Stop'
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 $source = $PSScriptRoot
-if ($output.Contains('"') -or $source.Contains('"')) { throw 'Build paths cannot contain double quotes.' }
+if ($output.Contains('"') -or $source.Contains('"') -or $CMakeExecutable.Contains('"') -or $NinjaExecutable.Contains('"')) {
+    throw 'Build paths cannot contain double quotes.'
+}
+$env:LUME_MINIMIZE_CMAKE = $CMakeExecutable
+$env:LUME_MINIMIZE_NINJA = $NinjaExecutable
+$ninjaArgument = if ($NinjaExecutable) { '"-DCMAKE_MAKE_PROGRAM:FILEPATH=%LUME_MINIMIZE_NINJA%"' }
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $install = if (Test-Path -LiteralPath $vswhere) {
@@ -34,8 +41,8 @@ foreach ($bits in $bitsList) {
 @echo off
 call "%LUME_MINIMIZE_VCVARS%" $machine >nul || exit /b 1
 set "VSLANG=1033"
-cmake -S "%LUME_MINIMIZE_SOURCE%" -B "%LUME_MINIMIZE_BUILD%" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DBUILD_TESTING=$testing || exit /b 1
-cmake --build "%LUME_MINIMIZE_BUILD%" --target $targets --parallel 2
+"%LUME_MINIMIZE_CMAKE%" -S "%LUME_MINIMIZE_SOURCE%" -B "%LUME_MINIMIZE_BUILD%" -G Ninja $ninjaArgument -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DBUILD_TESTING=$testing || exit /b 1
+"%LUME_MINIMIZE_CMAKE%" --build "%LUME_MINIMIZE_BUILD%" --target $targets --parallel 2
 "@ | Set-Content -LiteralPath $batch -Encoding ascii
     & $batch *> $buildLog
     if ($LASTEXITCODE -ne 0) {
