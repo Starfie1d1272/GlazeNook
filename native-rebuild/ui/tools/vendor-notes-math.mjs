@@ -6,9 +6,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
-const version = "0.19.0";
+const version = "0.19.1";
 const tarball = `https://registry.npmjs.org/katex/-/katex-${version}.tgz`;
-const integrity = "sha512-v6Tznz3zJ7u3niRCoDTsumM2+HA2XXcCu+WAacCeHD2z3p9A9Ks987o5FzfTGBN0e8A0vjEgIDvLbICrXpdw/Q==";
+const integrity = "sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==";
 const target = fileURLToPath(new URL("../vendor/notes-math/", import.meta.url));
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 

@@ -18,9 +18,30 @@ jobs:
       run:
         working-directory: native-rebuild
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install pinned CMake and Ninja
+        shell: pwsh
+        run: |
+          function Install-ToolArchive($Uri, $Sha256, $Destination) {
+            $archive = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileName($Uri))
+            Invoke-WebRequest -Uri $Uri -OutFile $archive
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $Sha256) {
+              throw "SHA-256 mismatch: $Uri"
+            }
+            tar.exe -xf $archive -C (New-Item -ItemType Directory -Path $Destination).FullName
+            if ($LASTEXITCODE -ne 0) { throw "Archive extraction failed: $Uri" }
+          }
+
+          $cmake = Join-Path $env:RUNNER_TEMP 'glazenook-cmake'
+          Install-ToolArchive 'https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-windows-x86_64.zip' `
+            '146cb18047db605762c0ac1297fc52236d6d03ac0b866a40bbd680534d96d01d' $cmake
+          $ninja = Join-Path $env:RUNNER_TEMP 'glazenook-ninja'
+          Install-ToolArchive 'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip' `
+            '07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65' $ninja
+          "GLAZENOOK_CMAKE=$cmake\cmake-4.5.2-windows-x86_64\bin\cmake.exe" >> $env:GITHUB_ENV
+          "GLAZENOOK_NINJA=$ninja\ninja.exe" >> $env:GITHUB_ENV
       - name: Build the desktop entry points
         shell: pwsh
         run: |
@@ -33,8 +54,8 @@ jobs:
           @echo off
           chcp 65001 >nul
           call "%GLAZENOOK_VCVARS%" 10.0.26100.0 || exit /b 1
-          cmake --preset windows-release || exit /b 1
-          cmake --build --preset windows-release --target LumeShell LumeLauncher || exit /b 1
+          "%GLAZENOOK_CMAKE%" --preset windows-release "-DCMAKE_MAKE_PROGRAM:FILEPATH=%GLAZENOOK_NINJA%" || exit /b 1
+          "%GLAZENOOK_CMAKE%" --build --preset windows-release --target LumeShell LumeLauncher || exit /b 1
           '@ | Set-Content $build -Encoding ascii
           & $build
           exit $LASTEXITCODE

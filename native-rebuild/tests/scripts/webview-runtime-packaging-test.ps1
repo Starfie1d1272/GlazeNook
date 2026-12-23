@@ -20,7 +20,7 @@ $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 if ($manifest.architecture -ne 'bootstrapper' -or $manifest.installerFile -ne 'MicrosoftEdgeWebView2Setup.exe') {
     throw 'WebView2 runtime manifest must pin the official Evergreen bootstrapper'
 }
-if ($manifest.url -notmatch '^https://go\.microsoft\.com/' -or $manifest.sha256 -notmatch '^[A-F0-9]{64}$') {
+if ($manifest.url -notmatch '^https://msedge\.sf\.dl\.delivery\.mp\.microsoft\.com/filestreamingservice/files/[0-9a-f-]{36}/MicrosoftEdgeWebView2Setup\.exe$' -or $manifest.sha256 -notmatch '^[A-F0-9]{64}$') {
     throw 'WebView2 runtime manifest must include an official HTTPS source and SHA-256'
 }
 

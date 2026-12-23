@@ -310,11 +310,11 @@ $webViewRuntimeManifestPath = Join-Path $repoRoot 'native-rebuild\packaging\webv
 $webViewRuntime = Get-Content -LiteralPath $webViewRuntimeManifestPath -Raw | ConvertFrom-Json
 if ($webViewRuntime.architecture -ne 'bootstrapper' -or
     $webViewRuntime.installerFile -ne 'MicrosoftEdgeWebView2Setup.exe' -or
-    $webViewRuntime.url -notmatch '^https://go\.microsoft\.com/' -or
+    $webViewRuntime.url -notmatch '^https://msedge\.sf\.dl\.delivery\.mp\.microsoft\.com/filestreamingservice/files/[0-9a-f-]{36}/MicrosoftEdgeWebView2Setup\.exe$' -or
     $webViewRuntime.sha256 -notmatch '^[A-F0-9]{64}$') {
     throw 'Invalid WebView2 runtime provenance manifest'
 }
-$webViewRuntimeRoot = Join-Path $repoRoot 'build-artifacts\dependencies\webview2-runtime'
+$webViewRuntimeRoot = Join-Path $repoRoot "build-artifacts\dependencies\webview2-runtime-$($webViewRuntime.sha256)"
 $webViewRuntimeInstaller = Join-Path $webViewRuntimeRoot $webViewRuntime.installerFile
 if (-not (Test-Path -LiteralPath $webViewRuntimeInstaller -PathType Leaf)) {
     New-Item -ItemType Directory -Force -Path $webViewRuntimeRoot | Out-Null
@@ -324,6 +324,9 @@ if (-not (Test-Path -LiteralPath $webViewRuntimeInstaller -PathType Leaf)) {
         $signature = Get-AuthenticodeSignature -FilePath $download
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation') {
             throw 'Downloaded WebView2 runtime installer is not signed by Microsoft Corporation'
+        }
+        if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $webViewRuntime.sha256) {
+            throw "Unexpected WebView2 runtime hash: $download"
         }
         Move-Item -LiteralPath $download -Destination $webViewRuntimeInstaller
     } finally {

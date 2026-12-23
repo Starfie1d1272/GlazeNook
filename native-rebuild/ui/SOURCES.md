@@ -151,7 +151,7 @@ node tests/dom-integration.mjs H:/refactor/history/lume1.0.1/src/vscode-windhawk
 
 - 布局与配色参考花笺 Floral Notepaper（https://github.com/Achilng/floral-notepaper，MIT 许可证，Copyright Achilng）：左侧搜索、新建、导入与笔记列表，右侧工具栏、标题与字数/保存状态、格式栏、编辑/分栏/预览，底部状态栏。
 - 只参考界面结构与用户提供的截图，没有复制其源码、字体或图标。`notes-markdown.js` 是本项目自写的小型 Markdown 子集解析器，用户 HTML 先转义；链接仅保留不可导航的 `data-href`，图片只展示文字占位。代码和数学表达式独立处理，不会继续经过强调解析；图标为本项目自绘 SVG 路径。
-- 行内与块公式使用离线 KaTeX 0.19.0（https://katex.org/，MIT，Copyright Khan Academy and other contributors）。资源来自固定的官方 npm 包 `https://registry.npmjs.org/katex/-/katex-0.19.0.tgz`，保存在 `vendor/notes-math/`，包括官方 `katex.mjs`、仅保留 WOFF2 来源的样式、20 个 WOFF2 字体和 `LICENSE.txt`。这些是 KaTeX 资源，不来自 Floral Notepaper。
+- 行内与块公式使用离线 KaTeX 0.19.1（https://katex.org/，MIT，Copyright Khan Academy and other contributors）。资源来自固定的官方 npm 包 `https://registry.npmjs.org/katex/-/katex-0.19.1.tgz`，保存在 `vendor/notes-math/`，包括官方 `katex.mjs`、仅保留 WOFF2 来源的样式、20 个 WOFF2 字体和 `LICENSE.txt`。这些是 KaTeX 资源，不来自 Floral Notepaper。
 - `node tools/vendor-notes-math.mjs` 可重现上述资源：先核验脚本固定的 npm SHA-512 完整性，再提取明确允许的文件并输出 `manifest.json`，记录版本、归档 SHA-256、样式处理规则与每个交付文件的 SHA-256。运行便签不访问 CDN 或 npm。
 - `notes-markdown.js` 预览公式使用 `trust:false`、`throwOnError:false`、`maxExpand:1000`、`maxSize:10`，每个表达式创建新的宏表且限制为 8192 个字符。拒绝公式中的外链、图片和任意 HTML；未知命令保留红色可读文本，解析错误显示原文和错误提示。KaTeX 支持其公开的 LaTeX 子集，不代表完整 TeX 引擎。
 

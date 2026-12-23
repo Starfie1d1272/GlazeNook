@@ -10,18 +10,18 @@
 | Windows | 10 / 11 x64 | |
 | Visual Studio 2022 Build Tools | MSVC 14.44（cl 19.44.35227） | 安装“使用 C++ 的桌面开发”工作负载，包括 MSVC x64/x86 生成工具、Windows SDK、C++ CMake 工具 |
 | Windows SDK | 10.0.26100.0 | 需包含 C++/WinRT 头文件（`cppwinrt/winrt/Windows.Graphics.Capture.h`），材质模块要用 |
-| CMake | 3.25 或更高（官方用 4.3.2） | |
-| Ninja | 1.13.2 | 或使用 Build Tools 自带的 Ninja |
+| CMake | 3.25 或更高（GitHub Actions 固定 4.5.2） | |
+| Ninja | 1.13.2 | GitHub Actions 固定此版本；本地可使用 Build Tools 自带的 Ninja |
 | PowerShell | Windows PowerShell 5.1 或 PowerShell 7 | 构建材质 DLL、打包脚本 |
-| Node.js | 24.x（官方用 24.15.0） | 只用于运行界面测试和重新生成音乐特效包（可选） |
+| Node.js | 26.15.1 LTS | 界面测试与开发工具（可选）；Folia 打包仍使用下文的 24.15.0 |
 | Inno Setup | 6.x | 只用于生成安装程序（可选） |
 | innounp | 任意版本 | 打包脚本用它解开安装包做校验（可选） |
 
-首次配置时 CMake 会从 nuget.org 下载固定版本的 WebView2 SDK（1.0.2903.40，校验 SHA-256），
+首次配置时 CMake 会从 nuget.org 下载固定版本的 WebView2 SDK（1.0.4402.50，校验 SHA-256），
 需要能访问网络；下载后缓存在 `build-artifacts/dependencies/`。如果代理或防火墙导致下载失败
 （例如报 `SSL peer certificate ... was not OK`），可以手动下载
-`https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg`，
-改名为 `sdk.zip` 放到 `build-artifacts/dependencies/webview2-1.0.2903.40/`，CMake 会校验它的 SHA-256。
+`https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4402.50/microsoft.web.webview2.1.0.4402.50.nupkg`，
+改名为 `sdk.zip` 放到 `build-artifacts/dependencies/webview2-1.0.4402.50/`，CMake 会校验它的 SHA-256。
 客户端界面使用的第三方源码与资源随仓库提供。在线音乐运行库另有固定版本的 npm 依赖；生成包含该运行库的安装包时，还需要访问 npm、Node.js 下载站以及锁文件记录的上游地址。
 
 ## 2. 编译
@@ -73,6 +73,9 @@ node --test tests/
 
 需要 Inno Setup 6 和 innounp。默认在 `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe` 和 WinGet 的 innounp 位置查找，
 也可以用环境变量 `LUME_ISCC`、`LUME_INNOUNP` 指定。还需要上一节提到的 `wallpaper-runtime/mpv.exe`。
+
+打包还会下载并验证固定的 Microsoft WebView2 Evergreen 引导程序（签名及 SHA-256）。
+只固定引导程序本身；执行时它仍安装微软维护的 Evergreen Runtime。
 
 打包脚本要求源码在一个干净的 git 工作区里（它记录源码提交号）。在仓库根目录先 `git init` 并提交一次，然后：
 
