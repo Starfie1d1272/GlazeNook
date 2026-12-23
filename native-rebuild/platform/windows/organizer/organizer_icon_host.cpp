@@ -4,6 +4,8 @@
 #include "platform/windows/windows_settings.h"
 #include "platform/windows/shell_location.h"
 #include <windows.h>
+#include <appmodel.h>
+#include <propsys.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -12,6 +14,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cwchar>
+#include <filesystem>
 #include <string_view>
 #include <vector>
 
@@ -136,9 +139,62 @@ bool InternetShortcutIcon(IWICImagingFactory* factory,Message& message) {
     // Prefer that resource over the Shell image list's framed small icon.
     return ResourceIcon(factory,icon,static_cast<int>(index),message,true);
 }
+std::wstring ItemString(IShellItem2* item, REFPROPERTYKEY key) {
+    PWSTR raw = nullptr;
+    std::wstring result;
+    if(SUCCEEDED(item->GetString(key,&raw))&&raw)result=raw;
+    CoTaskMemFree(raw);
+    return result;
+}
+// These Windows Shell property names are registered on AppsFolder items,
+// but their PROPERTYKEY constants are not exposed by all SDKs.
+bool AppPackageLogo(IWICImagingFactory* factory,Message& message) {
+    Com<IShellItem2> item;
+    if(FAILED(SHCreateItemFromParsingName(message.path,nullptr,IID_PPV_ARGS(item.Put()))))return false;
+    PROPERTYKEY fullNameKey{},logoKey{};
+    if(FAILED(PSGetPropertyKeyFromName(L"System.AppUserModel.PackageFullName",&fullNameKey))||
+       FAILED(PSGetPropertyKeyFromName(L"System.Tile.Square150x150LogoPath",&logoKey)))return false;
+    const auto fullName=ItemString(item.value,fullNameKey);
+    if(fullName.empty())return false;
+    wchar_t packageRoot[MaxPath]{};
+    UINT32 length=static_cast<UINT32>(MaxPath);
+    if(GetPackagePathByFullName(fullName.c_str(),&length,packageRoot)!=ERROR_SUCCESS||
+       length<4||packageRoot[1]!=L':'||packageRoot[2]!=L'\\')return false;
+    const wchar_t root[]{packageRoot[0],L':',L'\\',L'\0'};
+    if(GetDriveTypeW(root)!=DRIVE_FIXED)return false;
+    const auto rootAttributes=GetFileAttributesW(packageRoot);
+    if(rootAttributes==INVALID_FILE_ATTRIBUTES||!(rootAttributes&FILE_ATTRIBUTE_DIRECTORY)||
+       (rootAttributes&FILE_ATTRIBUTE_REPARSE_POINT))return false;
+
+    // The registered tile asset does not depend on Shell image-list sizes or
+    // cache availability. Never decode anything outside the installed package.
+    const auto logo=ItemString(item.value,logoKey);
+    if(logo.empty()||logo.find_first_of(L":<>|\"?*")!=std::wstring::npos||
+       logo.front()==L'\\'||logo.front()==L'/')return false;
+    const std::filesystem::path relative(logo);
+    if(relative.has_root_path()||_wcsicmp(relative.extension().c_str(),L".png")!=0)return false;
+    auto path=std::filesystem::path(packageRoot);
+    for(const auto& part:relative) {
+        if(part.empty()||part==L"."||part==L".."||part.native().back()==L'.'||part.native().back()==L' ')return false;
+        path/=part;
+        const auto attributes=GetFileAttributesW(path.c_str());
+        if(attributes==INVALID_FILE_ATTRIBUTES||(attributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE)))return false;
+    }
+    Com<IWICBitmapDecoder> decoder;Com<IWICBitmapFrameDecode> frame;Com<IWICBitmapScaler> scaled;
+    UINT width=0,height=0;
+    if(FAILED(factory->CreateDecoderFromFilename(path.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnDemand,decoder.Put()))||
+       FAILED(decoder->GetFrame(0,frame.Put()))||FAILED(frame->GetSize(&width,&height))||
+       !width||!height||width>1024||height>1024)return false;
+    if(width<=message.requestedSide&&height<=message.requestedSide)return CopyPixels(factory,frame.value,message);
+    const auto largest=std::max(width,height);
+    const auto side=message.requestedSide;
+    return SUCCEEDED(factory->CreateBitmapScaler(scaled.Put()))&&
+        SUCCEEDED(scaled->Initialize(frame.value,std::max(1u,width*side/largest),std::max(1u,height*side/largest),
+                                     WICBitmapInterpolationModeFant))&&CopyPixels(factory,scaled.value,message);
+}
 bool ExtractImage(IWICImagingFactory* factory,Message& message) {
     using namespace lume::platform::windows;
-    if (IsAppsFolderItem(message.path)) return ShellImage(factory, message.path, message);
+    if (IsAppsFolderItem(message.path)) return AppPackageLogo(factory,message)||ShellImage(factory,message.path,message);
     if (_wcsicmp(message.path, WindowsSettingsImage().c_str()) == 0) {
         const auto app = std::wstring(L"shell:AppsFolder\\") + WindowsSettingsAppId;
         if (ShellImage(factory, app.c_str(), message)) return true;
