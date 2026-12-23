@@ -97,7 +97,7 @@ SelfCheck Runtime(const fs::path& install) {
     if (!problems.empty()) {
         check.status = CheckStatus::Problem;
         for (const auto& item : problems) check.detail += (check.detail.empty() ? "" : "；") + item;
-        check.fix = "多半是安全软件删除或替换了这些文件：把 Lume 安装目录加入安全软件的信任区后重新安装 Lume。"
+        check.fix = "请检查安全软件的隔离记录，从原始试用包完整重新解压 GlazeNook；问题仍在时请导出诊断报告。"
                     "若提示缺少 ucrtbase.dll，请运行 Windows 更新。";
     } else if (checked) {
         check.status = CheckStatus::Ok;
@@ -119,7 +119,7 @@ SelfCheck Wallpaper(const fs::path& install) {
         check.status = CheckStatus::Problem;
         check.detail = "缺少";
         for (const auto& item : missing) check.detail += " " + item;
-        check.fix = "安全软件可能拦截或删除了壁纸播放器：把 Lume 安装目录加入信任区后重新安装 Lume。";
+        check.fix = "请检查安全软件的隔离记录，并从原始包完整重新解压。";
     }
     return check;
 }
@@ -132,7 +132,7 @@ SelfCheck Helpers(const fs::path& install) {
     if (!fs::is_regular_file(install / L"LumeIconHost.exe", error)) {
         check.status = CheckStatus::Problem;
         check.detail = "缺少 LumeIconHost.exe，图标收纳可能无法显示图标。";
-        check.fix = "请重新安装 Lume，恢复缺失的图标辅助程序。";
+        check.fix = "请重新解压 GlazeNook，恢复缺失的图标辅助程序。";
     }
     return check;
 }
@@ -252,11 +252,11 @@ SelfCheck Taskbar(const fs::path& install, bool transparency = true) {
         for (const auto& item : problems) check.detail += (check.detail.empty() ? "" : "；") + item;
         if (!unknownFramework.empty()) check.detail += (check.detail.empty() ? "" : "；") + unknownFramework;
         if (missingFramework || !unknownFramework.empty())
-            check.fix += "请重新启用透明任务栏，Lume 会自动补齐所需框架；若仍失败，请导出诊断报告。";
+            check.fix += "请重新启用透明任务栏，GlazeNook 会自动补齐所需框架；若仍失败，请导出诊断报告。";
         if (!found.empty())
             check.fix += "同时只能有一个程序修改任务栏：退出上面列出的程序（或其开机启动）后，重新打开透明任务栏。";
         if (missingCore)
-            check.fix += "请把 Lume 安装目录加入安全软件信任区后重新安装，以恢复缺少的核心文件。";
+            check.fix += "请从原始试用包完整重新解压以恢复核心文件；若仍缺失，查看安全软件的隔离记录并反馈。";
     } else if (!listed) {
         check.status = CheckStatus::Unknown;
         check.detail = "无法列出正在运行的程序";
@@ -314,7 +314,7 @@ void ApplyTaskbarRuntimeState(SelfCheck& check, const nlohmann::json& modules) {
         if (hideApplied) check.detail += std::string("；") + hideDetail;
         check.status = CheckStatus::Problem;
         check.fix += error == "core-restart-required"
-            ? "请保存工作后重启 Windows，再启动当前安装的 Lume；不需要反复切换透明开关。"
+            ? "请保存工作后重启 Windows，再启动GlazeNook；不需要反复切换透明开关。"
             : "请导出问题反馈报告，以核对任务栏背景、运行错误和权限信息。";
     } else if (check.status == CheckStatus::Ok) {
         if (flag("applying") || (flag("enabled") && !flag("running"))) {
@@ -337,16 +337,18 @@ void ApplyTaskbarRuntimeState(SelfCheck& check, const nlohmann::json& modules) {
     if (!evidence.empty() && (check.status != CheckStatus::Ok || hr != 0)) check.detail += "（" + evidence + "）";
 }
 
-std::vector<SelfCheck> RunSelfChecks(const fs::path& installDirectory, const nlohmann::json& modules) {
+std::vector<SelfCheck> RunSelfChecks(const fs::path& installDirectory, const nlohmann::json& modules, bool videoWallpaperSupported) {
     std::vector<SelfCheck> checks;
     const auto guard = [&](SelfCheck (*run)(const fs::path&), const char* id, const char* title) {
         try { checks.push_back(run(installDirectory)); }
         catch (...) { checks.push_back({id, CheckStatus::Unknown, title, "检查时出错", {}}); }
     };
     guard(Runtime, "runtime", "运行库（msvcp140 等）");
-    guard(Wallpaper, "wallpaper", "动态壁纸播放器");
     guard(Helpers, "helpers", "辅助程序");
-    try { checks.push_back(GpuDecode()); } catch (...) { checks.push_back({"gpu-decode", CheckStatus::Unknown, "壁纸显卡解码", "检查时出错", {}}); }
+    if(videoWallpaperSupported) {
+        guard(Wallpaper, "wallpaper", "动态壁纸播放器");
+        try { checks.push_back(GpuDecode()); } catch (...) { checks.push_back({"gpu-decode", CheckStatus::Unknown, "壁纸显卡解码", "检查时出错", {}}); }
+    }
     bool transparency = true;
     if (modules.is_object()) {
         const auto state = modules.find("taskbar-state");

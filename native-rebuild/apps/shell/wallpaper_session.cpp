@@ -144,7 +144,7 @@ std::string ChooseMedia(HWND owner) {
     IFileOpenDialog* dialog=nullptr;
     if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog))))return {};
     const COMDLG_FILTERSPEC filters[]={
-        {L"壁纸视频和图片",L"*.mp4;*.webm;*.mkv;*.mov;*.avi;*.jpg;*.jpeg;*.png;*.webp;*.bmp"}
+        {L"图片壁纸",L"*.jpg;*.jpeg;*.png;*.webp;*.bmp"}
     };
     dialog->SetOptions(FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_FORCEFILESYSTEM|FOS_DONTADDTORECENT);
     dialog->SetFileTypes(1,filters);dialog->SetTitle(L"导入本地壁纸");
@@ -763,6 +763,7 @@ struct WallpaperSession::Impl {
             items.push_back(std::move(record));
         }
         if(libraryDirty)for(const auto& entry:library.Items()) {
+            if(!options.verification&&(!entry.imported||entry.item.kind!=lume::wallpaper::MediaKind::Image))continue;
             std::error_code ec;
             Json record={{"id",entry.item.id},{"title",entry.item.title},{"kind",Kind(entry.item.kind)},
                 {"thumbnail",entry.item.thumbnailUrl},{"url",Url(entry)},{"bytes",entry.item.sizeBytes},
@@ -821,6 +822,7 @@ struct WallpaperSession::Impl {
     bool StartPlaybackOnce(const lume::wallpaper::PlaybackPreference& pref) {
         const auto entry=library.Find(pref.wallpaperId);
         if(!entry){errors[pref.display]="WALLPAPER_LIBRARY_NOT_FOUND";return false;}
+        if(!options.verification&&(!entry->imported||entry->item.kind!=lume::wallpaper::MediaKind::Image)){errors[pref.display]="WALLPAPER_LIBRARY_NOT_FOUND";return false;}
         if(!playerAvailable&&entry->item.kind==lume::wallpaper::MediaKind::Video) {
             errors[pref.display]="WALLPAPER_PLAYER_MISSING";return false;
         }
@@ -961,6 +963,10 @@ struct WallpaperSession::Impl {
             if(command.action==Action::ApplyAll||display.id==command.display)targets.push_back(display.id);
         }
         if(targets.empty()){error="WALLPAPER_DISPLAY_MISSING";Publish();return;}
+        if(!options.verification) {
+            const auto entry=library.Find(command.id);
+            if(!entry||!entry->imported||entry->item.kind!=lume::wallpaper::MediaKind::Image){error="WALLPAPER_LIBRARY_NOT_FOUND";Publish();return;}
+        }
         if(IsDownloaded(command.id)) {
             SupersedePendingApply(targets);
             ApplyOnDisplays(command.id,targets);
@@ -1004,6 +1010,7 @@ struct WallpaperSession::Impl {
         Publish();
     }
     void Refresh(bool videoOnly=false) {
+        if(!options.verification)return;
         if(catalogStatus=="loading")return;
         // A previous first-run image fetch may have been interrupted. Preserve
         // the lightweight path only when that collection is already complete.
@@ -1027,6 +1034,7 @@ struct WallpaperSession::Impl {
     void RequestDownload(const std::string& id,std::vector<std::uint64_t> applyTargets,
                          std::uint64_t requestCancellation) {
         if(requestCancellation!=operationCancellation)return;
+        if(!options.verification){error="WALLPAPER_CATALOG_NOT_FOUND";Publish();return;}
         const auto selected=std::find_if(catalog.begin(),catalog.end(),[&](const auto& i){return i.id==id;});
         if(selected==catalog.end()){error="WALLPAPER_CATALOG_NOT_FOUND";Publish();return;}
         if(!applyTargets.empty()&&!playerAvailable&&selected->kind==lume::wallpaper::MediaKind::Video) {
@@ -1185,6 +1193,12 @@ struct WallpaperSession::Impl {
                         }
                         const auto source=fs::absolute(fs::u8path(path)).lexically_normal().make_preferred();
                         if(source.native().size()>32767){remember("WALLPAPER_IMPORT_PATH");continue;}
+                        if(!options.verification){
+                            auto extension=source.extension().wstring();
+                            if(_wcsicmp(extension.c_str(),L".jpg")&&_wcsicmp(extension.c_str(),L".jpeg")&&
+                               _wcsicmp(extension.c_str(),L".png")&&_wcsicmp(extension.c_str(),L".webp")&&
+                               _wcsicmp(extension.c_str(),L".bmp")){remember("WALLPAPER_IMPORT_FORMAT");continue;}
+                        }
                         if(!seen.insert(source.native()).second)continue;
                         if(importedCount>=MaxImportFiles){remember("WALLPAPER_IMPORT_LIMIT");break;}
                         if(cancelled())break;
@@ -1645,11 +1659,13 @@ struct WallpaperSession::Impl {
                 retryAfter[pref.display]=GetTickCount64()+(errors[pref.display]=="MPV_DESKTOP_NOT_READY"?DesktopRetryMs:5000);
             }
         }
+        if(options.verification) {
         const auto cached=catalogCache.Load();
         if(cached.ok&&cached.found) {
             catalog=catalogCache.Items();catalogStatus="ready";catalogError="WALLPAPER_CATALOG_CACHED";
             imageCatalogKnown=catalogCache.HasImageCatalog();videoCatalogKnown=catalogCache.HasVideoCatalog();
         }else if(!cached.ok)catalogError=cached.error;
+        }
         if(options.verification&&options.verificationSystemWallpaperPaths)SweepFrames();
         else ScheduleFrameSweep(5000);
         Publish();

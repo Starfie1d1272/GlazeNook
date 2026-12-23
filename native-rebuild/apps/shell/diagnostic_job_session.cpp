@@ -12,7 +12,7 @@ DiagnosticJobResult Execute(DiagnosticJob kind, const DiagnosticReportInput& inp
     result.kind = kind;
     if (kind == DiagnosticJob::Report) result.report = WriteDiagnosticReport(input);
     else if (kind == DiagnosticJob::Copy) result.text = DiagnosticText(input);
-    else result.checks = RunSelfChecks(input.installDirectory, input.modules);
+    else result.checks = RunSelfChecks(input.installDirectory, input.modules, input.videoWallpaperSupported);
     return result;
 }
 DiagnosticJobSession::Ports WindowsPorts() {
