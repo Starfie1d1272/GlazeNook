@@ -13,6 +13,9 @@ permissions:
 jobs:
   native-build:
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    concurrency:
+      group: windows-x64-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
     runs-on: windows-2022
     timeout-minutes: 30
     defaults:
@@ -27,10 +30,25 @@ jobs:
         id: fixtures
         shell: pwsh
         run: |
-          $changed = git diff-tree --no-commit-id --name-only -r HEAD
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $selected = $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -or
-            @($changed | Where-Object { $_ -match '^native-rebuild/tests/unit/(organizer_icon_host|window_layer_policy)_test\.cpp$' }).Count -gt 0
+          $selected = $env:GITHUB_REF -eq 'refs/heads/main'
+          if (!$selected) {
+            # Compare the whole push, not just its last commit. Only fetch the
+            # previous tip when the shallow checkout is missing it.
+            $before = (Get-Content $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json).before
+            if ($before -notmatch '^[a-f0-9]{40}$' -or $before -match '^0+$') {
+              $selected = $true
+            } else {
+              git cat-file -e "$before^{commit}" 2>$null
+              if ($LASTEXITCODE -ne 0) { git fetch --no-tags --depth=1 origin $before }
+              if ($LASTEXITCODE -ne 0) {
+                $selected = $true
+              } else {
+                $changed = git diff --name-only $before HEAD
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                $selected = @($changed | Where-Object { $_ -match '^native-rebuild/tests/unit/(organizer_icon_host|window_layer_policy)_test\.cpp$' }).Count -gt 0
+              }
+            }
+          }
           "selected=$($selected.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
       - name: Install pinned CMake and Ninja
         shell: pwsh
@@ -87,9 +105,9 @@ jobs:
       - name: Stage Windows preview
         shell: pwsh
         run: |
-          .\packaging\stage-preview.ps1 -OutputDirectory "${{ runner.temp }}\glazenook-preview" -Archive:($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')
+          .\packaging\stage-preview.ps1 -OutputDirectory "${{ runner.temp }}\glazenook-preview" -Archive:($env:GITHUB_REF -eq 'refs/heads/main')
       - name: Upload Windows preview
-        if: github.event_name == 'workflow_dispatch'
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: GlazeNook-Windows-x64-${{ github.sha }}

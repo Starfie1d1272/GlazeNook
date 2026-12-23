@@ -62,10 +62,13 @@ node --test tests/
 
 ## 4. Windows 试用包
 
-从 `main` 使用 Actions 的 **Windows x64 build → Run workflow**。运行完成后下载与该提交对应的
+代码或构建流程合入 `main` 后，**Windows x64 build** 会在同一次构建中验证并自动生成试用包。
+运行完成后下载与该提交对应的
 `GlazeNook-Windows-x64-<commit>` artifact。解压其中的 ZIP，保留整个 GlazeNook 文件夹，运行
 `GlazeNook.exe`。`SHA256SUMS.txt` 用于核对 ZIP。电脑需要 Microsoft Edge WebView2 Runtime；
 不需要运行安装程序。试用文件不发布到 Releases。
+通常无需再手动触发构建；仅在需要补打时从 `main` 使用 **Run workflow**。同一分支的新 push
+取消尚未完成的旧构建；手动触发不会取消正在运行的构建。
 
 本轮用于体验 Dock、桌面小组件、文件收纳及静态本地壁纸。解压包不含上游安装器、账号登录、
 自动启动、自动更新、通知签名包、最小化动画或视频壁纸运行时。此构建保留原版项目及第三方署名。
