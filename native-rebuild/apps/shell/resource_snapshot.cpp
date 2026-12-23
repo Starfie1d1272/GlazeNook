@@ -161,7 +161,7 @@ void ProcessCounters(ProcessSample& sample) {
 ResourceRole ClassifyProcess(std::wstring_view name, std::wstring_view commandLine) {
     const auto executable = Lower(name);
     const auto command = Lower(commandLine);
-    if (executable == L"lumeshell.exe" || executable == L"lume.exe") return ResourceRole::Shell;
+    if (executable == L"glazenook.exe" || executable == L"lumeshell.exe" || executable == L"lume.exe") return ResourceRole::Shell;
     if (executable == L"lumemusichost.exe") return ResourceRole::MusicHost;
     if (executable == L"mpv.exe") return ResourceRole::Wallpaper;
     if (executable != L"msedgewebview2.exe") return ResourceRole::Other;

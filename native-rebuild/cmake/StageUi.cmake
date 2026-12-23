@@ -26,15 +26,16 @@ file(REMOVE "${UI_DESTINATION}/dynamic-island-preview.html")
 if(NOT EXISTS "${UI_SOURCE}/island-customization.js")
   file(REMOVE "${UI_DESTINATION}/island-customization.js")
 endif()
-# These fonts are not licensed by the repository's AGPL grant.
-set(unverified_fonts
+# Do not stage third-party fonts, character artwork, or audio without permission.
+set(excluded_assets
   "assets/fonts/GeosansLight.ttf" "assets/fonts/Ruthligos.ttf"
-  "assets/fonts/Anurati.otf" "assets/fonts/Futurist Fixed-width.ttf")
-foreach(relative IN LISTS unverified_fonts)
+  "assets/fonts/Anurati.otf" "assets/fonts/Futurist Fixed-width.ttf"
+  "assets/notifications/off-work-squidward.png" "assets/notifications/off-work-squidward.wav")
+foreach(relative IN LISTS excluded_assets)
   file(REMOVE "${UI_DESTINATION}/${relative}")
 endforeach()
 foreach(relative IN LISTS ui_files)
-  if(relative IN_LIST unverified_fonts)
+  if(relative IN_LIST excluded_assets)
     continue()
   endif()
   if(relative STREQUAL "dynamic-island-preview.html")
@@ -43,7 +44,7 @@ foreach(relative IN LISTS ui_files)
   if(relative MATCHES "${ui_development_directories}" OR relative MATCHES "\\.test\\.|^music-(visualizers|background|effects|material)/(.*/)?(source|src)/|^music-visualizers/reference/contracts\\.js$")
     continue()
   endif()
-  if(NOT relative STREQUAL "assets/weather/locations.json" AND NOT relative STREQUAL "assets/notifications/off-work-squidward.wav" AND NOT relative MATCHES "\\.(html|css|js|mjs|png|jpg|jpeg|svg|webp|ttf|otf|woff|woff2)$" AND NOT relative MATCHES "^assets/sources/.*\\.md$" AND NOT relative MATCHES "^assets/music/(SOURCES\\.md|lucide-LICENSE\\.txt)$" AND NOT relative MATCHES "^vendor/notes-(math|editor)/.*\\.(txt|md|json)$" AND NOT relative MATCHES "^music-(visualizers|background|effects|material|provider-qr)/.*\\.(txt|md|json)$" AND NOT relative MATCHES "^music-(visualizers|background|effects|material)/.*/licenses/.*(LICENSE|LICENCE|COPYING|NOTICE)$")
+  if(NOT relative STREQUAL "assets/weather/locations.json" AND NOT relative MATCHES "\\.(html|css|js|mjs|png|jpg|jpeg|svg|webp|ttf|otf|woff|woff2)$" AND NOT relative MATCHES "^assets/sources/.*\\.md$" AND NOT relative MATCHES "^assets/music/(SOURCES\\.md|lucide-LICENSE\\.txt)$" AND NOT relative MATCHES "^vendor/notes-(math|editor)/.*\\.(txt|md|json)$" AND NOT relative MATCHES "^music-(visualizers|background|effects|material|provider-qr)/.*\\.(txt|md|json)$" AND NOT relative MATCHES "^music-(visualizers|background|effects|material)/.*/licenses/.*(LICENSE|LICENCE|COPYING|NOTICE)$")
     continue()
   endif()
   get_filename_component(parent "${relative}" DIRECTORY)

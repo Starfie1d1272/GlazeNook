@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   native-build:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: windows-2022
     timeout-minutes: 30
     defaults:
@@ -57,11 +58,24 @@ jobs:
           "%GLAZENOOK_CMAKE%" --preset windows-release "-DCMAKE_MAKE_PROGRAM:FILEPATH=%GLAZENOOK_NINJA%" || exit /b 1
           "%GLAZENOOK_CMAKE%" --build --preset windows-release --target LumeShell LumeLauncher || exit /b 1
           '@ | Set-Content $build -Encoding ascii
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            @'
+          "%GLAZENOOK_CMAKE%" --build --preset windows-release --target lume-organizer-icon-host-test lume-window-layer-policy-test || exit /b 1
+          '@ | Add-Content $build -Encoding ascii
+          }
           & $build
+          exit $LASTEXITCODE
+      - name: Check the organizer and Dock preview fixtures
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          $ctest = Join-Path (Split-Path $env:GLAZENOOK_CMAKE) 'ctest.exe'
+          & $ctest --test-dir ../build-artifacts/native-rebuild/release --output-on-failure --no-tests=error -R '^lume-(organizer-icon-host|window-layer-policy)-test$'
           exit $LASTEXITCODE
       - name: Stage Windows preview
         shell: pwsh
-        run: .\packaging\stage-preview.ps1 -OutputDirectory "${{ runner.temp }}\glazenook-preview"
+        run: |
+          .\packaging\stage-preview.ps1 -OutputDirectory "${{ runner.temp }}\glazenook-preview" -Archive:($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')
       - name: Upload Windows preview
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

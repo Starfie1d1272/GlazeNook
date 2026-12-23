@@ -70,6 +70,7 @@ struct DynamicIslandSessionOptions {
     std::function<void(bool)> reminderVoice;
     std::function<float()> reminderVoiceLevel;
     std::function<std::optional<unsigned>()> reminderVoicePosition;
+    bool verificationVoiceReminder = false;
 };
 
 class DynamicIslandSession final {

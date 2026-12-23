@@ -822,7 +822,7 @@ struct DynamicIslandSession::Impl {
     void ScheduleOffWorkTimer(){
         if(!notificationWakeWindow)return;
         const auto& p=notificationPreferences.Snapshot();
-        if(!notificationsEnabled||!p.offWorkEnabled||p.offWorkStyle!="squidward"||options.notificationContext){
+        if(!notificationsEnabled||!p.offWorkEnabled||p.offWorkStyle!="squidward"||!options.verificationVoiceReminder||options.notificationContext){
             KillTimer(notificationWakeWindow,OffWorkTimer);offWorkTimerDue=0;return;
         }
         SYSTEMTIME clockTime{};GetLocalTime(&clockTime);
@@ -839,7 +839,7 @@ struct DynamicIslandSession::Impl {
     void SyncNotifications(bool enabled,bool clear=false){
         notificationsEnabled=enabled;
         const auto& p=notificationPreferences.Snapshot();
-        SyncNotificationWake(enabled&&(p.messagesQQ||p.messagesWeChat||(p.offWorkEnabled&&p.offWorkStyle=="squidward")));
+        SyncNotificationWake(enabled&&(p.messagesQQ||p.messagesWeChat||((options.verificationVoiceReminder||options.notificationContext)&&p.offWorkEnabled&&p.offWorkStyle=="squidward")));
         notificationReceiver.Configure({enabled,p.messagesQQ,p.messagesWeChat,p.messagePreview});
         if(clear||!enabled)ClearNotifications();
         if(!enabled){auto configured=p;configured.waterEnabled=configured.standEnabled=configured.sleepEnabled=configured.offWorkEnabled=false;
@@ -862,8 +862,9 @@ struct DynamicIslandSession::Impl {
     }
     void PollNotifications(){
         if(stopped)return;
-        const auto& p=notificationPreferences.Snapshot();
+        auto p=notificationPreferences.Snapshot();
         if(!notificationsEnabled)return;
+        if(!(options.verificationVoiceReminder||options.notificationContext))p.offWorkStyle="default";
         ScheduleOffWorkTimer();
         auto tick=NotificationContext();
         const auto receiverState=notificationReceiver.Snapshot();

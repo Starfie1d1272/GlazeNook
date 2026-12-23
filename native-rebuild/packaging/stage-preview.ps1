@@ -1,5 +1,6 @@
 param(
-    [Parameter(Mandatory = $true)][string]$OutputDirectory
+    [Parameter(Mandatory = $true)][string]$OutputDirectory,
+    [switch]$Archive
 )
 $ErrorActionPreference = 'Stop'
 $native = Split-Path -Parent $PSScriptRoot
@@ -17,9 +18,10 @@ foreach ($product in @('GlazeNook.exe','LumeIconHost.exe','LumeGlass.dll','LumeG
     'WebView2Loader.dll','WebView2-LICENSE.txt','WebView2-NOTICE.txt','ui','taskbar-runtime')) {
     Copy-Item -LiteralPath (Join-Path $build $product) -Destination $stage -Recurse
 }
-foreach ($font in @('GeosansLight.ttf','Ruthligos.ttf','Anurati.otf','Futurist Fixed-width.ttf')) {
-    if (Test-Path -LiteralPath (Join-Path $stage "ui/assets/fonts/$font")) {
-        throw "Unexpected font in preview: $font"
+foreach ($asset in @('fonts/GeosansLight.ttf','fonts/Ruthligos.ttf','fonts/Anurati.otf',
+    'fonts/Futurist Fixed-width.ttf','notifications/off-work-squidward.png','notifications/off-work-squidward.wav')) {
+    if (Test-Path -LiteralPath (Join-Path $stage "ui/assets/$asset")) {
+        throw "Unexpected asset in preview: $asset"
     }
 }
 foreach ($file in @('LICENSE','THIRD-PARTY.md')) {
@@ -40,10 +42,12 @@ https://developer.microsoft.com/microsoft-edge/webview2/#download
 Exit Lume from its tray menu before starting GlazeNook. Exit GlazeNook
 from its tray menu before starting Lume again or deleting the test folder.
 The two apps use separate data; GlazeNook does not import Lume settings.
-Sign-in, automatic startup, app updates, and video wallpaper are not part of
-this portable preview. Local image wallpaper and Windows system media remain.
+This preview supports local image wallpaper and the Windows system media controls.
+Sign-in, app updates, automatic startup, video wallpaper, and minimize animations
+are not included.
 "@ | Set-Content -LiteralPath (Join-Path $stage 'START-HERE.txt') -Encoding utf8
 
+if (!$Archive) { return }
 Compress-Archive -LiteralPath $stage -DestinationPath $zip
 $checksum = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$checksum *$([IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath (Join-Path $OutputDirectory 'SHA256SUMS.txt') -Encoding ascii

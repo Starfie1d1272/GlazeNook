@@ -315,6 +315,7 @@ struct DesktopApplication::State {
     DynamicIslandSessionOptions IslandOptions() {
         DynamicIslandSessionOptions value;
         value.preferencesPath=options.dynamicIslandPreferencesPath;
+        value.verificationVoiceReminder=options.verification;
         value.notify=[this](const std::wstring& message){if(!exiting){Post(message);Wake();}};
         value.control=[this](dynamic_island::Action action,const dynamic_island::Media& media){
             if(!BuiltInMusicEnabled())return;
