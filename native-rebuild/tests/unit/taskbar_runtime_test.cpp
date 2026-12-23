@@ -175,7 +175,7 @@ public:
 };
 struct Shared {
     std::atomic_int acquired{0}, applied{0}, released{0}, active{0}, starts{0}, stops{0}, resets{0};
-    std::atomic_bool autoHide{false}, blockStart{false}, failAutoHide{false}, proofApplied{false}, reloadReady{false};
+    std::atomic_bool autoHide{false}, fullyHidden{false}, blockStart{false}, failAutoHide{false}, proofApplied{false}, reloadReady{false};
     std::atomic<Error> startError{Error::None};
 };
 class Port final : public ITaskbarPort {
@@ -193,6 +193,12 @@ public:
         if (shared.failAutoHide) return Error::ApplyAutoHide;
         shared.autoHide = value; return Error::None;
     }
+    Error ReadVisibility(std::vector<Visibility>& out) override {
+        Visibility bar; bar.window = 101; bar.process = 20; bar.processCreated = 30;
+        out = {bar}; return Error::None;
+    }
+    Error Hide(const Visibility&) override { shared.fullyHidden = true; return Error::None; }
+    RestoreResult RestoreVisibility(const Visibility&) override { shared.fullyHidden = false; return RestoreResult::Restored; }
     Error ReadClassic(std::vector<Appearance>&) override { Check(false, "Windows 11 never applies Win10 accent"); return Error::None; }
     Error MakeTransparent(const Appearance&) override { return Error::ApplyAppearance; }
     RestoreResult RestoreAppearance(const Appearance&) override { return RestoreResult::Failed; }
@@ -892,17 +898,17 @@ int main(int count, char** args) {
           "disable cancels unfinished startup and restores journal");
     shared.blockStart = false;
     const auto startsBeforeDemand = shared.starts.load();
-    Check(runtime.RequireAutoHide(true) && Wait([&] { return shared.autoHide.load() && runtime.Snapshot().worker; }),
+    Check(runtime.RequireAutoHide(true) && Wait([&] { return shared.autoHide.load() && shared.fullyHidden.load() && runtime.Snapshot().worker; }),
           "auto-hide demand hides the taskbar on a worker while the module is disabled");
     Check(shared.starts == startsBeforeDemand && !runtime.Snapshot().state.preferences.enabled,
           "demand never starts transparency or changes saved preferences");
-    Check(runtime.RevealForTray(250)&&Wait([&]{return !shared.autoHide.load()&&!runtime.Snapshot().applying;}),
+    Check(runtime.RevealForTray(250)&&Wait([&]{return !shared.autoHide.load()&&!shared.fullyHidden.load()&&!runtime.Snapshot().applying;}),
           "explicit tray action temporarily overrides Dock hiding asynchronously");
-    Check(Wait([&]{return shared.autoHide.load();})&&shared.starts==startsBeforeDemand&&
+    Check(Wait([&]{return shared.autoHide.load()&&shared.fullyHidden.load();})&&shared.starts==startsBeforeDemand&&
           !runtime.Snapshot().state.preferences.enabled,
           "expired tray visibility lease restores hiding and retains disabled transparency");
     Check(runtime.RequireAutoHide(false) &&
-          Wait([&] { const auto s = runtime.Snapshot(); return !shared.autoHide && !s.worker && !s.applying; }),
+          Wait([&] { const auto s = runtime.Snapshot(); return !shared.autoHide && !shared.fullyHidden && !s.worker && !s.applying; }),
           "withdrawn demand restores the taskbar and releases the worker");
     Check(runtime.Apply(on) && Wait([&] { return runtime.Snapshot().state.running; }), "re-enable after cancelled start");
     Check(runtime.Shutdown() && !shared.autoHide && shared.active == 0, "shutdown restores and joins owned worker");

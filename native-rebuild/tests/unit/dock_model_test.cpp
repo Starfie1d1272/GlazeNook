@@ -541,13 +541,14 @@ int main() {
     }
     {
         const Preferences defaults;
-        Check(!defaults.summonEnabled && defaults.summonMode == SummonMode::Shortcut &&
+        Check(!defaults.replaceTaskbar && !defaults.summonEnabled && defaults.summonMode == SummonMode::Shortcut &&
               defaults.summonShortcutCode == 2093, "Dock summon defaults off with Win+Insert selected");
         Check(ValidSummonShortcut(0) && ValidSummonShortcut(2093) && ValidSummonShortcut(544) && ValidSummonShortcut(800),
               "Win+Insert default and custom summon shortcuts are valid");
         Check(!ValidSummonShortcut(371) && !ValidSummonShortcut(2130) && !ValidSummonShortcut(123),
               "Alt+F4, Win+R and F12 are unavailable for Dock summon");
         Preferences summon;
+        summon.replaceTaskbar = true;
         summon.summonEnabled = true;
         summon.summonShortcutCode = 544;
         for (const auto mode : {SummonMode::Shortcut, SummonMode::Edge, SummonMode::EdgeFullscreen}) {
@@ -556,7 +557,7 @@ int main() {
             Preferences reopened;
             reopened.summonMode = mode == SummonMode::Shortcut ? SummonMode::Edge : SummonMode::Shortcut;
             Check(Encode(summon, encoded) && Decode(encoded, reopened, key) && reopened.summonEnabled &&
-                  reopened.summonMode == mode && reopened.summonShortcutCode == 544,
+                  reopened.summonMode == mode && reopened.summonShortcutCode == 544 && reopened.replaceTaskbar,
                   "all Dock summon modes preserve the enabled setting and custom shortcut");
         }
         Preferences reopened;

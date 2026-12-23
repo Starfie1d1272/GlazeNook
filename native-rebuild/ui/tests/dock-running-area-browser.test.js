@@ -29,7 +29,7 @@ test('Dock running-area switch uses the real page, acknowledgement and saved sta
             if(!this.pending)throw new Error('No Dock request is pending');
             const [,,key,value]=this.pending.split('|');this.pending=null;
             if(!fail){
-              if(['showRunning','runningPreview','animation','animateRestore','animateLaunch','animateClose','showStartMenu','launchpadEnabled','summonEnabled','reflection'].includes(key))state[key]=value==='true';
+              if(['showRunning','runningPreview','animation','animateRestore','animateLaunch','animateClose','showStartMenu','launchpadEnabled','replaceTaskbar','summonEnabled','reflection'].includes(key))state[key]=value==='true';
               else if(['screen','animationDuration','reflectionRatio','reflectionTransparency'].includes(key))state[key]=Number(value);
               else if(['material','edge','summonMode'].includes(key))state[key]=value;
               else if(key==='summonShortcut')Object.assign(state,{summonShortcutCode:Number(value),summonHotkeyRegistered:!!Number(value)});
@@ -80,6 +80,15 @@ test('Dock running-area switch uses the real page, acknowledgement and saved sta
           const modes=page.locator('[data-dock-summon-mode-row]');
           assert.ok(await modes.isHidden());
           assert.ok(await hint.isHidden());
+          const takeover=page.locator('[data-action="dock-replace-taskbar"]');
+          assert.equal(await takeover.getAttribute('aria-checked'),'false');
+          await takeover.click();
+          assert.equal(await page.evaluate(()=>runningAreaFixture.pending),'v1|dock|replaceTaskbar|true');
+          await page.evaluate(()=>runningAreaFixture.reply());
+          assert.equal(await takeover.getAttribute('aria-checked'),'true');
+          await takeover.click();
+          assert.equal(await page.evaluate(()=>runningAreaFixture.pending),'v1|dock|replaceTaskbar|false');
+          await page.evaluate(()=>runningAreaFixture.reply());
           assert.ok(await recorder.isHidden());
           assert.equal(await page.locator('details.settings-group > summary').count(),0);
           await summon.click();await page.evaluate(()=>runningAreaFixture.reply());

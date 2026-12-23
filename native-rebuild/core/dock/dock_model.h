@@ -68,6 +68,7 @@ struct Preferences {
     bool systemTray = false;   // retired status strip; kept only so old files round-trip
     bool controlCenter = true; // Lume control center at the right edge
     bool showNotificationArea = true;
+    bool replaceTaskbar = false;
     bool showRunning = true;   // separate running-app section; pinned running state is retained
     bool runningPreview = false;
     bool animation = false, animateRestore = true, animateLaunch = true, animateClose = true;

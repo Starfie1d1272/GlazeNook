@@ -610,7 +610,7 @@ struct DockSession::Impl {
             {"reflectionRatio", prefs.reflectionRatio}, {"reflectionTransparency", prefs.reflectionTransparency},
             {"systemTray", dock::SystemTrayAvailable && prefs.controlCenter},
             {"showNotificationArea", prefs.showNotificationArea},
-            {"summonEnabled",prefs.summonEnabled}, {"summonShortcutCode",prefs.summonShortcutCode},
+            {"replaceTaskbar",prefs.replaceTaskbar}, {"summonEnabled",prefs.summonEnabled}, {"summonShortcutCode",prefs.summonShortcutCode},
             {"summonMode",dock::SummonModeName(prefs.summonMode)},
             {"summonHotkeyRegistered",summonHotkeyRegistered},
             {"launchpadScale",prefs.launchpadScale},{"launchpadIconScale",prefs.launchpadIconScale},
@@ -2119,6 +2119,8 @@ struct DockSession::Impl {
             case PageCommand::DockSystemTrayOff: next.controlCenter = false; break;
             case PageCommand::DockNotificationAreaOn: next.showNotificationArea = true; break;
             case PageCommand::DockNotificationAreaOff: next.showNotificationArea = false; break;
+            case PageCommand::DockReplaceTaskbarOn: next.replaceTaskbar = true; break;
+            case PageCommand::DockReplaceTaskbarOff: next.replaceTaskbar = false; break;
             case PageCommand::DockSummonEnable: next.summonEnabled = true; break;
             case PageCommand::DockSummonDisable: next.summonEnabled = false; break;
             case PageCommand::DockSummonShortcutMode: next.summonMode = dock::SummonMode::Shortcut; break;

@@ -15,6 +15,7 @@ public:
     bool Restore();
     bool Apply(taskbar::Preferences);
     bool RevealForTray();
+    bool RequireAutoHide(bool);
     taskbar::Preferences Preferences() const;
     std::wstring State() const;
     bool Running() const;
