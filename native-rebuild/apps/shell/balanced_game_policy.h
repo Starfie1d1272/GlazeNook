@@ -22,6 +22,10 @@ public:
         return idle;
     }
     bool InFront() const {return inFront;}
+    bool IsConfiguredGame(HWND foreground) {return SelectedGame(foreground);}
+    bool ProtectsDockEdge(const platform::windows::window_layer::Context& state) {
+        return state.exclusive || (state.foreignForeground && SelectedGame(state.foreground));
+    }
 private:
     bool SelectedGame(HWND foreground) {
         if(gamePrograms.empty() || !foreground)return false;

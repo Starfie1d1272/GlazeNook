@@ -13,6 +13,8 @@
 #include <optional>
 #include <string>
 
+namespace lume::platform::windows::window_layer { struct Context; }
+
 namespace lume::shell {
 struct NowPlaying {
     std::string app;  // AppUserModelID of the playing program (often its exe name)
@@ -29,6 +31,7 @@ struct DockSessionOptions {
     std::function<bool(HWND, POINT, const std::wstring&, platform::windows::DockShellMenuOptions, HWND, UINT_PTR)> shellContextMenu;
     std::function<UINT(UINT, INPUT*, int)> sendStartInput;
     std::function<void(POINT)> openNotificationAreaForTest;
+    std::function<bool(HWND)> configuredGame;
 };
 // The Dock bar and its launchpad: pinned and running programs, the Lume
 // manager, and a searchable grid of desktop items plus user-added paths.
@@ -47,7 +50,8 @@ public:
     HWND Handle() const;
     // Re-reads running programs and the manager state (Lume's dot).
     void Refresh();
-    void SetGameIdle(bool idle);
+    void SetGameIdle(bool idle, bool protectDockEdge = false);
+    void ObserveFullscreenEdge(const platform::windows::window_layer::Context&, bool protectDockEdge);
     // Opens or closes the launchpad; false when the Dock is not running.
     bool ToggleLaunchpad();
     const dock::Preferences& Snapshot() const;

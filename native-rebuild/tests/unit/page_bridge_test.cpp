@@ -38,8 +38,9 @@ void TestExactVersionedCommands() {
     Expect(ParsePageCommand(L"v1|dock|summonEnabled|false") == PageCommand::DockSummonDisable,
            "Dock summon disable command");
     Expect(ParsePageCommand(L"v1|dock|summonMode|shortcut") == PageCommand::DockSummonShortcutMode &&
-           lume::ui::ParsePageJson(L"\"v1|dock|summonMode|edge\"") == PageCommand::DockSummonEdgeMode,
-           "Dock summon accepts shortcut and edge modes through the page bridge");
+           lume::ui::ParsePageJson(L"\"v1|dock|summonMode|edge\"") == PageCommand::DockSummonEdgeMode &&
+           ParsePageCommand(L"v1|dock|summonMode|edge-fullscreen") == PageCommand::DockSummonFullscreenEdgeMode,
+           "Dock summon accepts all supported modes through the page bridge");
     for (const auto* message : {L"v1|dock|summonMode|both", L"v1|dock|summonMode|Edge",
                                 L"v1|dock|summonMode|edge|extra"}) {
         Expect(ParsePageCommand(message) == PageCommand::Invalid,

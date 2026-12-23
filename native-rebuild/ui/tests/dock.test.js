@@ -270,13 +270,14 @@ test('Dock summon is opt-in and only accepts safe registered shortcuts',()=>{
   const sent=[],bridge=createBridge({postMessage:value=>sent.push(value)});
   assert.equal(bridge.send('dock','summonEnabled',true),true);
   assert.equal(bridge.send('dock','summonMode','edge'),true);
+  assert.equal(bridge.send('dock','summonMode','edge-fullscreen'),true);
   assert.equal(bridge.send('dock','summonMode','shortcut'),true);
   assert.equal(bridge.send('dock','summonMode','unsupported'),false);
   assert.equal(bridge.send('dock','summonCapture',true),true);
   assert.equal(bridge.send('dock','summonShortcut',800),true);
   assert.equal(bridge.send('dock','summonShortcut',544),true);
   assert.equal(bridge.send('dock','summonShortcut',0),true);
-  assert.deepEqual(sent,['v1|dock|summonEnabled|true','v1|dock|summonMode|edge','v1|dock|summonMode|shortcut','v1|dock|summonCapture|true',
+  assert.deepEqual(sent,['v1|dock|summonEnabled|true','v1|dock|summonMode|edge','v1|dock|summonMode|edge-fullscreen','v1|dock|summonMode|shortcut','v1|dock|summonCapture|true',
     'v1|dock|summonShortcut|800','v1|dock|summonShortcut|544','v1|dock|summonShortcut|0']);
 });
 test('Dock validates and restores both saved reflection percentages',()=>{

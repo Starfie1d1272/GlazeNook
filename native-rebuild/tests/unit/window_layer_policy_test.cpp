@@ -32,7 +32,13 @@ void BalancedGames(){
     // The fullscreen bounds deliberately do not cover this other screen.
     const RECT secondDisplay{1000,0,2000,1000};
     simulated.fullscreen.push_back(secondDisplay);Refresh();
-    Check(balancedIdle && !IsWindowVisible(widget),"fullscreen pauses the other desktop");
+    Check(balancedIdle && !IsWindowVisible(widget) && !policy.ProtectsDockEdge(simulated),
+          "ordinary fullscreen still pauses widgets but is eligible for explicit edge summon");
+    for (const auto state : {QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE}) {
+        ApplyForegroundProtection(simulated,false,state);
+        Check(policy.ProtectsDockEdge(simulated),"exclusive fullscreen and presentation block edge summon");
+    }
+    ApplyForegroundProtection(simulated,false,QUNS_ACCEPTS_NOTIFICATIONS);
     simulated.fullscreen.clear();now+=1500;Refresh();
     Check(balancedIdle && !IsWindowVisible(widget),"short task switch keeps surfaces parked");
     now+=600;Refresh();
@@ -47,7 +53,7 @@ void BalancedGames(){
     simulated.foreignForeground=true;
     wchar_t image[MAX_PATH]{};GetModuleFileNameW(nullptr,image,MAX_PATH);
     policy.Configure(true,{std::filesystem::path(image).u8string()});Refresh();
-    Check(balancedIdle,"explicit windowed game matches its foreground executable");
+    Check(balancedIdle && policy.ProtectsDockEdge(simulated),"explicit windowed game also blocks edge summon");
     policy.Configure(false,{std::filesystem::path(image).u8string()});Refresh();
     Check(!balancedIdle && IsWindowVisible(widget),"turning off balanced mode restores immediately");
     Stop();contextReader={};DestroyWindow(widget);

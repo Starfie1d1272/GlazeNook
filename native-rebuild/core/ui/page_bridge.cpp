@@ -477,6 +477,7 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         {L"v1|dock|summonEnabled|false", PageCommand::DockSummonDisable},
         {L"v1|dock|summonMode|shortcut", PageCommand::DockSummonShortcutMode},
         {L"v1|dock|summonMode|edge", PageCommand::DockSummonEdgeMode},
+        {L"v1|dock|summonMode|edge-fullscreen", PageCommand::DockSummonFullscreenEdgeMode},
         {L"v1|dock|summonCapture|true", PageCommand::DockSummonCaptureBegin},
         {L"v1|dock|summonCapture|false", PageCommand::DockSummonCaptureEnd},
     };

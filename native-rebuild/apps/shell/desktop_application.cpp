@@ -501,6 +501,7 @@ struct DesktopApplication::State {
         dock(instance,[this]{auto value=this->options.dock;value.verification=this->options.verification;
                 value.animationScope=AnimationScope(this->options);
                 value.managerWindow=[this]{return window.Handle();};
+                value.configuredGame=[this](HWND foreground){return gamePolicy.IsConfiguredGame(foreground);};
                 if(!value.nowPlaying)value.nowPlaying=[this]{return NowPlayingCover();};return value;}(),
             Notifier(ManagerPage::Dock),
             [this]{Open(ManagerPage::Home);},[this]{Open(ManagerPage::Dock);},[this]{return visible;}),
@@ -1248,15 +1249,18 @@ struct DesktopApplication::State {
         RECT bounds{},front{};
         const bool covered=gamePolicy.InFront() && manager && IsWindowVisible(manager) &&
             GetWindowRect(manager,&bounds) && GetWindowRect(state.foreground,&front) && window_layer::Covers(front,bounds);
-        if(desiredGameIdle!=idle || managerCovered!=covered) {
-            desiredGameIdle=idle;managerCovered=covered;Wake();
+        const bool protectDockEdge=gamePolicy.ProtectsDockEdge(state);
+        dock.ObserveFullscreenEdge(state,protectDockEdge);
+        if(desiredGameIdle!=idle || managerCovered!=covered || desiredDockEdgeProtected!=protectDockEdge) {
+            desiredGameIdle=idle;managerCovered=covered;desiredDockEdgeProtected=protectDockEdge;Wake();
         }
         return idle;
     }
     void DrainPendingWork(){
-        if (!exiting && appliedGameIdle!=desiredGameIdle) {
+        if (!exiting && (appliedGameIdle!=desiredGameIdle || appliedDockEdgeProtected!=desiredDockEdgeProtected)) {
             appliedGameIdle=desiredGameIdle;
-            dock.SetGameIdle(appliedGameIdle);
+            appliedDockEdgeProtected=desiredDockEdgeProtected;
+            dock.SetGameIdle(appliedGameIdle,appliedDockEdgeProtected);
         }
         if (!exiting) window.SetGameCovered(managerCovered);
         DrainMaterialCapturePermission();
@@ -1562,6 +1566,7 @@ struct DesktopApplication::State {
     MaterialCapturePermissionSession materialPermission;
     BalancedGamePolicy gamePolicy;
     bool desiredGameIdle=false,appliedGameIdle=false,managerCovered=false;
+    bool desiredDockEdgeProtected=false,appliedDockEdgeProtected=false;
     bool visible=false,ready=false,opening=false,exiting=false,ran=false,awaitingQuit=false,remindersStarted=false;
     bool islandWeatherConsumer=false,calendarWeatherConsumer=false;
     std::map<std::string,std::string> tracedStates;

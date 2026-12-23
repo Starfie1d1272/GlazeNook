@@ -550,14 +550,14 @@ int main() {
         Preferences summon;
         summon.summonEnabled = true;
         summon.summonShortcutCode = 544;
-        for (const auto mode : {SummonMode::Shortcut, SummonMode::Edge}) {
+        for (const auto mode : {SummonMode::Shortcut, SummonMode::Edge, SummonMode::EdgeFullscreen}) {
             summon.summonMode = mode;
             std::string encoded;
             Preferences reopened;
             reopened.summonMode = mode == SummonMode::Shortcut ? SummonMode::Edge : SummonMode::Shortcut;
             Check(Encode(summon, encoded) && Decode(encoded, reopened, key) && reopened.summonEnabled &&
                   reopened.summonMode == mode && reopened.summonShortcutCode == 544,
-                  "both Dock summon modes preserve the enabled setting and custom shortcut");
+                  "all Dock summon modes preserve the enabled setting and custom shortcut");
         }
         Preferences reopened;
         reopened.summonMode = SummonMode::Edge;

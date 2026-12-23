@@ -21,8 +21,8 @@ public:
         return false;
     }
 
-    static bool AtEdge(POINT point, const DisplayMonitor& screen, dock::Edge edge) {
-        const bool occupied = Occupied(screen, edge);
+    static bool AtEdge(POINT point, const DisplayMonitor& screen, dock::Edge edge, bool monitorOnly = false) {
+        const bool occupied = !monitorOnly && Occupied(screen, edge);
         const auto& bounds = occupied ? screen.work : screen.bounds;
         const LONG depth = occupied ? 4 : 1;
         if (!PtInRect(&screen.bounds, point) || !PtInRect(&bounds, point)) return false;
@@ -35,21 +35,25 @@ public:
         return false;
     }
 
-    void Reset(std::optional<POINT> point, const std::vector<DisplayMonitor>& screens, dock::Edge edge) {
-        touching_ = !point || Target(*point, screens, edge).has_value();
+    void Reset(std::optional<POINT> point, const std::vector<DisplayMonitor>& screens, dock::Edge edge,
+               bool includeMonitorEdge = false) {
+        touching_ = !point || Target(*point, screens, edge, includeMonitorEdge).has_value();
     }
 
-    std::optional<std::size_t> Move(POINT point, const std::vector<DisplayMonitor>& screens, dock::Edge edge) {
-        const auto target = Target(point, screens, edge);
+    std::optional<std::size_t> Move(POINT point, const std::vector<DisplayMonitor>& screens, dock::Edge edge,
+                                    bool includeMonitorEdge = false) {
+        const auto target = Target(point, screens, edge, includeMonitorEdge);
         const bool entered = target.has_value() && !touching_;
         touching_ = target.has_value();
         return entered ? target : std::nullopt;
     }
 
 private:
-    static std::optional<std::size_t> Target(POINT point, const std::vector<DisplayMonitor>& screens, dock::Edge edge) {
+    static std::optional<std::size_t> Target(POINT point, const std::vector<DisplayMonitor>& screens,
+                                              dock::Edge edge, bool includeMonitorEdge) {
         for (std::size_t slot = 0; slot < screens.size(); ++slot)
-            if (AtEdge(point, screens[slot], edge)) return slot;
+            if (AtEdge(point, screens[slot], edge) || (includeMonitorEdge && AtEdge(point, screens[slot], edge, true)))
+                return slot;
         return std::nullopt;
     }
 
