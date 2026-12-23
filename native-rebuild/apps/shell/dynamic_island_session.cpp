@@ -9,7 +9,6 @@
 #include "platform/windows/dynamic_island/island_tools_data.h"
 #include "platform/windows/dynamic_island/island_preview.h"
 #include "platform/windows/dynamic_island/notification_receiver.h"
-#include "platform/windows/dynamic_island/remote_message_receiver.h"
 #include "platform/windows/dynamic_island/notification_audio.h"
 #include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
@@ -128,14 +127,11 @@ struct DynamicIslandSession::Impl {
     IslandToolsPreferences toolsPreferences;
     IslandReminderScheduler reminderScheduler;
     IslandNotificationReceiver notificationReceiver;
-    RemoteIslandMessageReceiver remoteMessageReceiver;
     struct PendingNotification { IslandNotification notice; std::uint64_t expires=0; bool deferredLogged=false; };
     std::deque<PendingNotification> pendingNotifications;
-    std::optional<RemoteIslandMessage> pendingRemoteMessage;
     std::string lastNotificationRuntime;
     NotificationReceiverState lastReceiverState;
     bool notificationsEnabled=false;
-    std::string lastRemoteMessageId;
     static constexpr UINT NotificationWakeMessage=WM_APP+0x362;
     static constexpr UINT_PTR OffWorkTimer=1;
     HWND notificationWakeWindow=nullptr;
@@ -200,7 +196,6 @@ struct DynamicIslandSession::Impl {
         toolsError=toolsPreferences.Error();
         tools->onChanged=[this]{ToolsChanged();};
         LoadHistory();
-        LoadRemoteMessageState();
         SyncHistory();
         window.SetToolsData(tools);
         window.SetTodoSource(options.todos);
@@ -243,30 +238,6 @@ struct DynamicIslandSession::Impl {
         const auto suffix = path.rfind(".json");
         return suffix != std::string::npos && suffix + 5 == path.size()
             ? path.substr(0, suffix) + "-reminder-history.json" : path + ".reminder-history.json";
-    }
-    std::string RemoteMessageStatePath() const {
-        const auto& path=options.preferencesPath;
-        if(path.empty())return {};
-        const auto suffix=path.rfind(".json");
-        return suffix!=std::string::npos&&suffix+5==path.size()
-            ? path.substr(0,suffix)+"-island-message.json" : path+".island-message.json";
-    }
-    void LoadRemoteMessageState() {
-        const auto path=RemoteMessageStatePath();
-        std::string bytes;
-        if(path.empty()||!files.ReadBounded(path,512,bytes))return;
-        const auto document=nlohmann::json::parse(bytes,nullptr,false);
-        if(document.is_object()&&document.value("version",nlohmann::json{})==1&&
-            document.contains("id")&&document["id"].is_string()){
-            const auto id=document["id"].get<std::string>();
-            if(id.size()<=96)lastRemoteMessageId=id;
-        }
-    }
-    void SaveRemoteMessageState(std::string_view id) {
-        const auto path=RemoteMessageStatePath();
-        if(path.empty()||id.empty()||id.size()>96)return;
-        const auto bytes=nlohmann::json{{"version",1},{"id",id}}.dump();
-        if(files.Write(path,bytes))lastRemoteMessageId=std::string(id);
     }
     void LoadHistory() {
         const auto path = HistoryPath();
@@ -827,7 +798,6 @@ struct DynamicIslandSession::Impl {
     void SyncNotificationWake(bool enabled){
         if(!enabled){
             notificationReceiver.SetWakeTarget(nullptr,0,0);
-            remoteMessageReceiver.SetWakeTarget(nullptr,0,0);
             if(notificationWakeWindow)DestroyWindow(notificationWakeWindow);
             notificationWakeWindow=nullptr;notificationWakeCookie=0;
             offWorkTimerDue=0;
@@ -835,7 +805,6 @@ struct DynamicIslandSession::Impl {
         }
         if(notificationWakeWindow){
             notificationReceiver.SetWakeTarget(notificationWakeWindow,NotificationWakeMessage,notificationWakeCookie);
-            remoteMessageReceiver.SetWakeTarget(notificationWakeWindow,NotificationWakeMessage,notificationWakeCookie);
             return;
         }
         WNDCLASSW type{};type.hInstance=instance;type.lpfnWndProc=NotificationWakeProcedure;
@@ -846,7 +815,6 @@ struct DynamicIslandSession::Impl {
         notificationWakeWindow=CreateWindowExW(0,type.lpszClassName,L"",0,0,0,0,0,HWND_MESSAGE,nullptr,instance,this);
         if(notificationWakeWindow){
             notificationReceiver.SetWakeTarget(notificationWakeWindow,NotificationWakeMessage,notificationWakeCookie);
-            remoteMessageReceiver.SetWakeTarget(notificationWakeWindow,NotificationWakeMessage,notificationWakeCookie);
         }
         // The regular island tick remains a fallback if the dispatcher cannot
         // be created. The receiver never invokes session code on its worker.
@@ -871,9 +839,7 @@ struct DynamicIslandSession::Impl {
     void SyncNotifications(bool enabled,bool clear=false){
         notificationsEnabled=enabled;
         const auto& p=notificationPreferences.Snapshot();
-        const bool remoteMessages=enabled&&options.remoteMessagesEnabled;
-        remoteMessageReceiver.Configure(remoteMessages);
-        SyncNotificationWake(enabled&&(p.messagesQQ||p.messagesWeChat||(p.offWorkEnabled&&p.offWorkStyle=="squidward")||remoteMessages));
+        SyncNotificationWake(enabled&&(p.messagesQQ||p.messagesWeChat||(p.offWorkEnabled&&p.offWorkStyle=="squidward")));
         notificationReceiver.Configure({enabled,p.messagesQQ,p.messagesWeChat,p.messagePreview});
         if(clear||!enabled)ClearNotifications();
         if(!enabled){auto configured=p;configured.waterEnabled=configured.standEnabled=configured.sleepEnabled=configured.offWorkEnabled=false;
@@ -918,31 +884,6 @@ struct DynamicIslandSession::Impl {
             }
             QueueNotification(std::move(notice));
         }
-        for(auto& message:remoteMessageReceiver.Drain()){
-            if(message.id!=lastRemoteMessageId)pendingRemoteMessage=std::move(message);
-        }
-        if(pendingRemoteMessage){
-            const auto unixNow=std::chrono::duration_cast<std::chrono::seconds>(
-                std::chrono::system_clock::now().time_since_epoch()).count();
-            if(pendingRemoteMessage->expiresAt<=unixNow)pendingRemoteMessage.reset();
-            else if(!tick.locked){
-                const auto id="lume-message:"+pendingRemoteMessage->id;
-                const bool queued=std::any_of(pendingNotifications.begin(),pendingNotifications.end(),
-                    [&](const auto& pending){return pending.notice.id==id;});
-                if(!queued){
-                    const auto title=lume::text::Wide(pendingRemoteMessage->title);
-                    const auto body=lume::text::Wide(pendingRemoteMessage->body);
-                    if(title.empty()||body.empty())pendingRemoteMessage.reset();
-                    else {
-                        const auto secondsLeft=static_cast<std::uint64_t>(pendingRemoteMessage->expiresAt-unixNow);
-                        const auto lifetimeMs=std::min<std::uint64_t>(secondsLeft*1000,30ull*24*60*60*1000);
-                        IslandNotification notice{id,title,body,{},"lume","lume-message"};
-                        notice.durationMs=12000;
-                        QueueNotification(std::move(notice),lifetimeMs);
-                    }
-                }
-            }
-        }
         for(auto& message:notificationReceiver.Drain()){
             if(message.source=="qq"?!p.messagesQQ:!p.messagesWeChat)continue;
             const auto source=message.source;
@@ -960,12 +901,6 @@ struct DynamicIslandSession::Impl {
         else if(!pendingNotifications.empty()){
             const bool shown=PresentNotification(pendingNotifications.front().notice);
             if(shown){
-                const auto& notice=pendingNotifications.front().notice;
-                if(notice.icon=="lume"&&notice.id.rfind("lume-message:",0)==0){
-                    const auto acceptedId=notice.id.substr(13);
-                    SaveRemoteMessageState(acceptedId);
-                    if(pendingRemoteMessage&&pendingRemoteMessage->id==acceptedId)pendingRemoteMessage.reset();
-                }
                 diag::Log("island-notifications","accepted type="+pendingNotifications.front().notice.icon);pendingNotifications.pop_front();
             }
             else if(pendingNotifications.front().notice.immediate){
@@ -1343,7 +1278,7 @@ struct DynamicIslandSession::Impl {
     }
     void Open() {if(stopped)return;auto next=prefs;next.enabled=true;if(Commit(next))EachWindow([](auto& target){target.Expand(true);});Notify();}
     void ReleasePreview(){previewRenderer.reset();window.ReleasePreview();previewActive=false;SyncWeatherConsumer(prefs.enabled);}
-    void Shutdown() {if(stopped)return;tools->onChanged={};SetToolsVisible(false);ClearNotifications();notificationReceiver.SetWakeTarget(nullptr,0,0);remoteMessageReceiver.SetWakeTarget(nullptr,0,0);notificationReceiver.Shutdown();remoteMessageReceiver.Shutdown();SyncNotificationWake(false);notificationsEnabled=false;ReleasePreview();EachWindow([](auto& target){target.SetTodoSource({});});StopWindows();SyncWeatherConsumer(false);stopped=true;model.CancelFocus();options.notify={};options.control={};options.openSettings={};options.editWidget={};options.weatherActive={};}
+    void Shutdown() {if(stopped)return;tools->onChanged={};SetToolsVisible(false);ClearNotifications();notificationReceiver.SetWakeTarget(nullptr,0,0);notificationReceiver.Shutdown();SyncNotificationWake(false);notificationsEnabled=false;ReleasePreview();EachWindow([](auto& target){target.SetTodoSource({});});StopWindows();SyncWeatherConsumer(false);stopped=true;model.CancelFocus();options.notify={};options.control={};options.openSettings={};options.editWidget={};options.weatherActive={};}
     ~Impl(){Shutdown();}
 };
 DynamicIslandSession::DynamicIslandSession(HINSTANCE instance,DynamicIslandSessionOptions options,settings::IFileStore* files)

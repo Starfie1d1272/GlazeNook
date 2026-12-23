@@ -3,7 +3,6 @@
 #include "platform/windows/widget_ui/window_layer_policy.h"
 #include "platform/windows/dynamic_island/island_preview.h"
 #include "platform/windows/dynamic_island/notification_icon.h"
-#include "platform/windows/dynamic_island/remote_message_receiver.h"
 #include "platform/windows/dynamic_island/off_work_voice_captions.h"
 #include "platform/windows/dynamic_island/notification_display_policy.h"
 #include "platform/windows/dynamic_island/island_performance_card.h"
@@ -2399,28 +2398,11 @@ void Scenario(){
     CoUninitialize();std::cout<<"PASS island model, native input, persistence, rollback, lifecycle and rendering\n";
 }
 }
-void CheckRemoteMessageFeed(){
-    using namespace platform::windows;
-    constexpr std::int64_t now=1800000000;
-    const auto valid=ParseRemoteIslandMessageFeed(
-        R"({"version":1,"message":{"id":"msg-001","title":"Lume 消息","body":"服务端下发的通知","expiresAt":1800000600}})",now);
-    Check(valid&&valid->id=="msg-001"&&valid->title=="Lume 消息"&&valid->body=="服务端下发的通知",
-        "remote Lume messages parse title, body and stable id");
-    Check(!ParseRemoteIslandMessageFeed(
-        R"({"version":1,"message":{"id":"expired","title":"过期","body":"忽略","expiresAt":1799999999}})",now),
-        "expired remote Lume messages are ignored");
-    Check(!ParseRemoteIslandMessageFeed(
-        R"({"version":1,"message":{"id":"bad/id","title":"Lume","body":"忽略","expiresAt":1800000600}})",now),
-        "remote Lume message ids reject path characters");
-    Check(!ParseRemoteIslandMessageFeed(R"({"version":2,"message":null})",now),
-        "unsupported remote Lume message feeds are ignored");
-}
 int main(int argc,char** argv){
     const bool browserOnly=argc==2&&std::strcmp(argv[1],"--browser-overlay-only")==0;
     const bool autoPopupOnly=argc==2&&std::strcmp(argv[1],"--auto-popup-only")==0;
     const bool historyOnly=argc==2&&std::strcmp(argv[1],"--reminder-history-only")==0;
     if(argc!=1&&!browserOnly&&!autoPopupOnly&&!historyOnly)return 2;
-    CheckRemoteMessageFeed();
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const auto name=L"LumeIslandTest-"+std::to_wstring(GetCurrentProcessId());
     HDESK desktop=CreateDesktopW(name.c_str(),nullptr,nullptr,0,GENERIC_ALL,nullptr);Check(desktop!=nullptr,"create isolated desktop");

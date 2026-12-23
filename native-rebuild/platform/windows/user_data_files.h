@@ -38,7 +38,7 @@ inline bool OwnedFile(std::wstring_view name, std::wstring_view folder) {
         L"desktop-icons-preferences.json", L"taskbar-state.json", L"minimize-animation-preferences.json",
         L"dynamic-island-preferences.json", L"dynamic-island-preferences.json.tools",
         L"dynamic-island-preferences.json.tools-settings", L"dynamic-island-preferences-notifications.json",
-        L"dynamic-island-preferences-reminder-history.json", L"dynamic-island-preferences-island-message.json",
+        L"dynamic-island-preferences-reminder-history.json",
         L"dynamic-island-preferences-display.json", L"weather-display.json", L"weather-location.json",
         L"weather-providers.json", L"notes.json", L"notes-widget.json", L"music-preferences.json"
     };
