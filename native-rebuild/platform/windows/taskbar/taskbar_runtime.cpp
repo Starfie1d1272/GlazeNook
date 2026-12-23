@@ -23,7 +23,7 @@ bool Equal(const taskbar::Status& a, const taskbar::Status& b) {
         a.running == b.running && a.pendingRecovery == b.pendingRecovery && a.taskbars == b.taskbars &&
         a.active == b.active && a.hideApplied == b.hideApplied &&
         a.effectiveAutoHide == b.effectiveAutoHide && a.fullyHidden == b.fullyHidden &&
-        a.autoHideDemand == b.autoHideDemand;
+        a.autoHideDemand == b.autoHideDemand && a.transparencyRequested == b.transparencyRequested;
 }
 bool Equal(const taskbar::TransparencyStatus& a, const taskbar::TransparencyStatus& b) {
     return a.effectStatus == b.effectStatus && a.taskbarType == b.taskbarType && a.stage == b.stage && a.hresult == b.hresult &&
@@ -44,7 +44,7 @@ struct TaskbarRuntime::Impl {
         Notify callback;
         const auto nextState = controller->Snapshot();
         taskbar::TransparencyStatus transparency;
-        if (nextState.preferences.enabled && nextState.preferences.transparentTaskbar) {
+        if (nextState.transparencyRequested || controller->Journal().ownsCore) {
             if (nextState.mode == taskbar::Mode::Classic) {
                 transparency.effectStatus = nextState.running && nextState.error == taskbar::Error::None ? "applied" : "pending";
                 transparency.stage = "classic-accent";
@@ -153,7 +153,8 @@ struct TaskbarRuntime::Impl {
             }
             controller->SetTrayReveal(reveal);
             const auto before = controller->Snapshot();
-            const bool reloaded = before.error == taskbar::Error::CoreRestartRequired && port->CoreReloadResolved();
+            const bool reloaded = before.error == taskbar::Error::CoreRestartRequired &&
+                (before.transparencyRequested || controller->Journal().ownsCore) && port->CoreReloadResolved();
             if (reloaded) port->ResetCoreFailure();
             if (request) { failures = 0; settle = false; }
             const bool wantsActive = before.active || (request && request->enabled);
@@ -168,7 +169,8 @@ struct TaskbarRuntime::Impl {
             const bool ok = watchFailed && wantsActive
                 ? controller->Shutdown() : request ? controller->Apply(*request)
                 : reloaded ? controller->Tick()
-                : taskbar::RequiresExplicitRetry(before.error) && (before.active || before.pendingRecovery)
+                : taskbar::RequiresExplicitRetry(before.error) && (before.active || before.pendingRecovery) &&
+                    (before.transparencyRequested || controller->Journal().ownsCore)
                     ? controller->MaintainHiding() : controller->Tick();
             if (!ok && controller->Snapshot().error == taskbar::Error::Cancelled) {
                 // Superseded by a newer request: run it instead of reporting.
@@ -206,8 +208,7 @@ struct TaskbarRuntime::Impl {
                 // Win10 Explorer rewrites the taskbar accent without a reliable
                 // event (TranslucentTB blocks it with an Explorer hook). Keep the
                 // classic accent maintained, as the 1.0.1 helper did.
-                if (state.running && state.mode == taskbar::Mode::Classic && state.preferences.enabled &&
-                    state.preferences.transparentTaskbar)
+                if (state.running && state.mode == taskbar::Mode::Classic && state.transparencyRequested)
                     due = GetTickCount64() + ClassicMaintainMs;
                 if (state.hideApplied && state.fullyHidden)
                     due = GetTickCount64() + ClassicMaintainMs;

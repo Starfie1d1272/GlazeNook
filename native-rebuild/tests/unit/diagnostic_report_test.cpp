@@ -183,6 +183,13 @@ void TaskbarEffectRegression() {
           check.detail.find("隐藏已应用") != std::string::npos,
           "one-shot core failure reports stopped retries while preserving independent hiding evidence");
     state["error"] = "";
+    auto fullyHidden = state;
+    fullyHidden["transparencyRequested"] = false;
+    fullyHidden["effectStatus"] = "inactive";
+    fullyHidden["fullyHidden"] = true;
+    check = checkState(fullyHidden);
+    Check(check.status == shell::CheckStatus::Ok && check.detail.find("完全隐藏已应用") != std::string::npos,
+          "intentionally suspended transparency must not fail the full-hide self-check");
     state["transparentTaskbar"] = false;
     state["hideApplied"] = false;
     Check(checkState(state).status == shell::CheckStatus::Unknown, "hiding preferences alone do not confirm hiding");

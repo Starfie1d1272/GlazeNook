@@ -78,7 +78,7 @@ test('taskbar effect evidence crosses the bridge without treating core liveness 
   assert.equal(validHostMessage(taskbarMessage(evidence)),true);
   for(const fields of [{effectStatus:'running'},{effectStatus:true},{taskbarType:'future'},{taskbarType:1},{stage:7},{stage:'x'.repeat(97)},
     {hresult:2147483648},{hresult:'0x80070005'},{backgrounds:-1},{appliedTaskbars:1.5},{registeredTaskbars:33},
-    {hideApplied:'true'},{effectiveAutoHide:0},{fullyHidden:null},{autoHideDemand:1}])
+    {hideApplied:'true'},{effectiveAutoHide:0},{fullyHidden:null},{autoHideDemand:1},{transparencyRequested:1}])
     assert.equal(validHostMessage(taskbarMessage(fields)),false,JSON.stringify(fields));
   let state=reduce(initialState(),{type:'request',scope:'taskbar',key:'enabled',value:true});
   state=reduce(state,{type:'host',message:taskbarMessage({revision:1,loadStatus:'loaded',enabled:true,running:true})});
@@ -111,6 +111,16 @@ test('taskbar reload, timeout and hiding have independent truthful notices',()=>
     transparentTaskbar:false,autoHideTaskbar:true,hideApplied:false})});
   assert.notEqual(state.taskbarStatus,'applied');
   assert.match(taskbarStatus(state),/等待任务栏隐藏效果确认/);
+  state=reduce(state,{type:'request',scope:'taskbar',key:'hideBehavior',value:'fully-hidden'});
+  const fullHide={revision:2,loadStatus:'loaded',enabled:true,running:true,autoHideTaskbar:true,
+    hideBehavior:'fully-hidden',hideApplied:true,effectiveAutoHide:true,fullyHidden:true,
+    transparencyRequested:false,effectStatus:'inactive'};
+  assert.equal(validHostMessage(taskbarMessage(fullHide)),true);
+  state=reduce(state,{type:'host',message:taskbarMessage(fullHide)});
+  assert.equal(state.taskbarStatus,'applied');
+  assert.equal(state.taskbar.transparentTaskbar,true,'the saved preference stays on');
+  assert.match(taskbarStatus(state),/完全隐藏已应用/);
+  assert.doesNotMatch(taskbarStatus(state),/等待背景透明效果确认/);
 });
 
 test('animation state validates runtime evidence and keeps legitimate failure snapshots',()=>{

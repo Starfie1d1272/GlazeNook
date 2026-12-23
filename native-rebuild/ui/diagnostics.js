@@ -63,7 +63,7 @@ function eventDetails(message) {
 const healthFields = {
   "dock-state": ["enabled", "running", "pinned", "added", "visibleItems", "layersVisible", "materialStatus", "loadStatus", "error"],
   "taskbar-state": ["enabled", "running", "transparentTaskbar", "autoHideTaskbar", "applying", "pendingRecovery", "taskbars", "mode", "error", "loadStatus",
-    "effectStatus", "taskbarType", "stage", "hresult", "registeredTaskbars", "backgrounds", "appliedTaskbars", "hideApplied", "effectiveAutoHide", "fullyHidden", "autoHideDemand"],
+    "effectStatus", "taskbarType", "stage", "hresult", "registeredTaskbars", "backgrounds", "appliedTaskbars", "hideApplied", "effectiveAutoHide", "fullyHidden", "autoHideDemand", "transparencyRequested"],
   "wallpaper-state": ["status", "loadStatus", "catalogStatus", "catalogError", "playerAvailable", "pauseFullscreen"],
   "icons-state": ["enabled", "running", "desktops", "autoHidden", "pendingRestores", "loadStatus", "error"],
   "organizer-state": ["enabled", "running", "count", "mode", "layout", "loadStatus", "error"],
@@ -134,7 +134,7 @@ function validNativeHealth(value) {
     "applying", "pendingRecovery", "playerAvailable", "pauseFullscreen", "loading", "hasWeather",
     "visibleItems", "pinned", "added", "taskbars", "desktops", "autoHidden", "pendingRestores",
     "count", "hosts", "hooks", "pendingCleanup", "effectStatus", "taskbarType", "stage", "hresult", "registeredTaskbars", "backgrounds", "appliedTaskbars",
-    "hideApplied", "effectiveAutoHide", "fullyHidden", "autoHideDemand"];
+    "hideApplied", "effectiveAutoHide", "fullyHidden", "autoHideDemand", "transparencyRequested"];
   if (Object.keys(value).some(key => !allowed.includes(key))) return false;
   if (value.at !== undefined && !nonNegativeInteger(value.at)) return false;
   for (const key of ["status", "result", "error", "action", "mode", "layout", "loadStatus",
@@ -147,7 +147,7 @@ function validNativeHealth(value) {
       value[key] !== undefined && !/^[A-Za-z0-9_.:-]{0,96}$/.test(value[key]))) return false;
   for (const key of ["enabled", "running", "visible", "loaded", "layersVisible", "transparentTaskbar",
       "autoHideTaskbar", "applying", "pendingRecovery", "playerAvailable", "pauseFullscreen", "loading", "hasWeather",
-      "hideApplied", "effectiveAutoHide", "fullyHidden", "autoHideDemand"])
+      "hideApplied", "effectiveAutoHide", "fullyHidden", "autoHideDemand", "transparencyRequested"])
     if (value[key] !== undefined && typeof value[key] !== "boolean") return false;
   for (const key of ["visibleItems", "pinned", "added", "taskbars", "desktops", "autoHidden", "pendingRestores",
       "count", "hosts", "hooks", "pendingCleanup", "registeredTaskbars", "backgrounds", "appliedTaskbars"])
@@ -247,7 +247,7 @@ function localMismatches(type, snapshot) {
   if (type === "dock-state" && snapshot.running === true && snapshot.layersVisible === false) {
     result.push({component: "dock", expected: "layers-visible", actual: "hidden", confidence: "confirmed"});
   }
-  if (type === "taskbar-state" && snapshot.transparentTaskbar === true && snapshot.applying !== true) {
+  if (type === "taskbar-state" && (snapshot.transparencyRequested ?? snapshot.transparentTaskbar) === true && snapshot.applying !== true) {
     if (snapshot.effectStatus === 'failed')
       result.push({component: "taskbar", expected: "transparent-background-applied", actual: "background-apply-failed", confidence: "confirmed"});
     else if (snapshot.running === false)

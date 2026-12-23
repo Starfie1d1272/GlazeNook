@@ -419,9 +419,9 @@ export function validHostMessage(m) {
     return exactKeys(m,['version','type','enabled','running','transparentTaskbar','autoHideTaskbar','hideBehavior',
       'applying','pendingRecovery','taskbars','mode','error','loadStatus','revision'],
       ['effectStatus','taskbarType','stage','hresult','registeredTaskbars','backgrounds','appliedTaskbars',
-        'hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand']) &&
+        'hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand','transparencyRequested']) &&
       ['enabled','running','transparentTaskbar','autoHideTaskbar','applying','pendingRecovery'].every(key=>typeof m[key]==='boolean') &&
-      ['hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand'].every(key=>!Object.hasOwn(m,key)||typeof m[key]==='boolean') &&
+      ['hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand','transparencyRequested'].every(key=>!Object.hasOwn(m,key)||typeof m[key]==='boolean') &&
       (!Object.hasOwn(m,'effectStatus')||['inactive','initializing','applied','pending','failed'].includes(m.effectStatus)) &&
       (!Object.hasOwn(m,'taskbarType')||['unknown','classic','mixed','xaml'].includes(m.taskbarType)) &&
       (!Object.hasOwn(m,'stage')||(typeof m.stage==='string'&&m.stage.length<=96)) &&

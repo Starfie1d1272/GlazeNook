@@ -65,6 +65,7 @@ private:
     bool ApplyVisibility(bool fullyHidden);
     bool Fail(Error);
     Preferences Effective() const;
+    bool TransparencyRequested() const;
     RecordStore& store_;
     std::string path_;
     ITaskbarPort& port_;
