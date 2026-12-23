@@ -925,10 +925,16 @@ struct DockSession::Impl {
             [&](const RECT& bounds) { return window_layer::Intersects(bounds, projected[slot].bounds); });
     }
     void ObserveFullscreenEdge(const window_layer::Context& front, bool protectDockEdge) {
-        if (!helper || !fullscreenEdgeForeground || fullscreenEdgeDismissQueued) return;
+        if (!helper || !edgeSummoned || fullscreenEdgeDismissQueued) return;
+        const bool fullscreen = FullscreenOnDisplay(front, summonedSlot);
         if (!protectDockEdge && (OwnsSummonedUi(front.foreground) || pendingMenu ||
             OwnsSummonedUi(GetCapture()) || IsTrayOverflow(front.foreground))) return;
-        if (protectDockEdge || front.foreground != fullscreenEdgeForeground || !FullscreenOnDisplay(front, summonedSlot)) {
+        // An edge summon made over a windowed app must not carry its
+        // topmost state into a newly entered fullscreen app.
+        const bool withdraw = fullscreenEdgeForeground
+            ? front.foreground != fullscreenEdgeForeground || !fullscreen
+            : fullscreen;
+        if (protectDockEdge || withdraw) {
             // The shared foreground observer is running inside a layer
             // refresh: defer Z-order changes until that refresh returns.
             fullscreenEdgeDismissQueued = PostMessageW(helper, SummonedDockDismissed, 1, 0) != FALSE;
