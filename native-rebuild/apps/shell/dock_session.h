@@ -47,6 +47,7 @@ public:
     std::optional<std::wstring> HandlePage(ui::PageCommand);
     std::wstring State() const;
     bool Running() const;
+    bool CanReplaceTaskbar() const;
     HWND Handle() const;
     // Re-reads running programs and the manager state (Lume's dot).
     void Refresh();

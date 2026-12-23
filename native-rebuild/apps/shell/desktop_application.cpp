@@ -1260,8 +1260,17 @@ struct DesktopApplication::State {
         if(exiting || (options.verification && !options.verificationTaskbar)) return;
         // Running reflects the live Dock windows, not whether another window
         // is covering them. Do not switch the system work area on Alt+Tab.
-        const bool demand=dock.Snapshot().replaceTaskbar && dock.Running();
-        if(demand!=dockTaskbarDemand && taskbar.RequireAutoHide(demand)) dockTaskbarDemand=demand;
+        const bool demand=dock.CanReplaceTaskbar();
+        if(demand==dockTaskbarDemand) rejectedDockTaskbarDemand.reset();
+        else if(taskbar.RequireAutoHide(demand)) {
+            dockTaskbarDemand=demand;rejectedDockTaskbarDemand.reset();
+        } else if(rejectedDockTaskbarDemand!=demand) {
+            // Start can reject before a taskbar worker exists to notify us.
+            // Publish once and keep the two states distinct for a later retry.
+            rejectedDockTaskbarDemand=demand;
+            Post(taskbar.State());
+            lume::platform::windows::diag::Log("taskbar",demand?"Dock replacement request rejected":"Dock replacement release rejected");
+        }
     }
     void DrainPendingWork(){
         SyncDockTaskbar();
@@ -1576,6 +1585,7 @@ struct DesktopApplication::State {
     BalancedGamePolicy gamePolicy;
     bool desiredGameIdle=false,appliedGameIdle=false,managerCovered=false;
     bool desiredDockEdgeProtected=false,appliedDockEdgeProtected=false,dockTaskbarDemand=false;
+    std::optional<bool> rejectedDockTaskbarDemand;
     bool visible=false,ready=false,opening=false,exiting=false,ran=false,awaitingQuit=false,remindersStarted=false;
     bool islandWeatherConsumer=false,calendarWeatherConsumer=false;
     std::map<std::string,std::string> tracedStates;
