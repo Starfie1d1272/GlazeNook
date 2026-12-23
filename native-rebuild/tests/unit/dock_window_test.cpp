@@ -710,14 +710,21 @@ int main(int argc, char** argv) {
         // Optional visual check: keep it on screen for a screenshot.
         if (const char* hold = std::getenv("LUME_DOCK_HOLD_MS")) Pump(static_cast<DWORD>(std::atoi(hold)));
         {   // Resting the pointer on it shows a larger live preview above the Dock.
-            SendMessageW(thumbs.Handle(), WM_MOUSEMOVE, 0, IconAt(thumbs, 3));Pump(700);
+            SendMessageW(thumbs.Handle(), WM_MOUSEMOVE, 0, IconAt(thumbs, 3));Pump(100);
+            const HWND label = FixtureWindow(L"LumeNativeDockPreview");
+            Check(label && IsWindowVisible(label) && (GetWindowLongPtrW(label, GWL_EXSTYLE) & WS_EX_TRANSPARENT),
+                  "hover label uses the transient preview surface and passes clicks through");
+            Pump(600);
             HWND preview = FixtureWindow(L"LumeNativeDockPreview");
+            Check(preview == label && !(GetWindowLongPtrW(preview, GWL_EXSTYLE) & WS_EX_TRANSPARENT),
+                  "window gallery reuses that surface and accepts clicks");
             RECT previewRect{}, barRect{};
             if (preview) GetWindowRect(preview, &previewRect);
             GetWindowRect(thumbs.BarHandle(), &barRect);
             Check(preview && IsWindowVisible(preview) && previewRect.bottom <= barRect.top, "hovering a minimized window previews it above the Dock");
             SendMessageW(thumbs.Handle(), WM_MOUSEMOVE, 0, IconAt(thumbs, 1));Pump(300);
-            Check(!preview || !IsWindowVisible(preview), "the preview hides when the pointer moves on");
+            Check(preview && IsWindowVisible(preview) && (GetWindowLongPtrW(preview, GWL_EXSTYLE) & WS_EX_TRANSPARENT),
+                  "moving to an idle pin replaces gallery with its passive label");
             // Passing over it quickly and leaving the Dock never leaves a preview behind.
             SendMessageW(thumbs.Handle(), WM_MOUSEMOVE, 0, IconAt(thumbs, 3));Pump(60);
             SendMessageW(thumbs.Handle(), WM_MOUSELEAVE, 0, 0);Pump(700);

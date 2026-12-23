@@ -232,6 +232,10 @@ details[open] > summary.settings-group__head::after { transform: rotate(45deg); 
 .dock-display-row [data-dock-screen],
 .dock-position-row [data-dock-position] { flex: 0 0 auto; }
 .settings-screen-name { overflow-wrap: anywhere; }
+/* Long summon choices keep their own content width and wrap as one group.
+   A narrow row can move the group below its label, rather than clip a choice. */
+[data-dock-summon-mode-row] .island-appearance__segments { max-width: 100%; margin-inline-start: auto; }
+[data-dock-summon-mode-row] [data-dock-summon-mode] { flex: 1 1 auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .dock-display-row + .settings-screen-name { margin: -12px 0 8px; text-align: end; }
 [data-dock-running-style][hidden],
 .dock-summon-shortcut-row[hidden], [data-dock-position-offset-row][hidden] { display: none !important; }

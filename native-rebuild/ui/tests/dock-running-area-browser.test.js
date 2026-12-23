@@ -99,6 +99,19 @@ test('Dock running-area switch uses the real page, acknowledgement and saved sta
           assert.equal(await page.locator('details.settings-group > summary').count(),0);
           await summon.click();await page.evaluate(()=>runningAreaFixture.reply());
           assert.ok(await recorder.isVisible());assert.match(await recorder.innerText(),/Insert/i);
+          for(const scale of [1,1.5]) {
+            // CSS viewport at 150% Windows display scaling is effectively narrower.
+            await page.setViewportSize({width:Math.round(width/scale),height:1000});
+            const geometry=await modes.locator('.island-appearance__segments').evaluate(group=>{
+              const bounds=group.getBoundingClientRect();
+              return Array.from(group.querySelectorAll("[data-dock-summon-mode]"),button=>{
+                const rect=button.getBoundingClientRect();
+                return rect.left>=bounds.left-1&&rect.right<=bounds.right+1&&button.scrollWidth<=button.clientWidth+1;
+              });
+            });
+            assert.deepEqual(geometry,[true,true,true],`all summon controls fit at ${scale*100}%`);
+          }
+          await page.setViewportSize({width,height:1000});
           await modes.locator('[data-dock-summon-mode="edge-fullscreen"]').click();
           assert.equal(await page.evaluate(()=>runningAreaFixture.pending),'v1|dock|summonMode|edge-fullscreen');
           await page.evaluate(()=>runningAreaFixture.reply());
