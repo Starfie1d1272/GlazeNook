@@ -67,6 +67,8 @@ node --test tests/
 `GlazeNook-Windows-x64-<commit>` artifact。解压其中的 ZIP，保留整个 GlazeNook 文件夹，运行
 `GlazeNook.exe`。`SHA256SUMS.txt` 用于核对 ZIP。电脑需要 Microsoft Edge WebView2 Runtime；
 不需要运行安装程序。试用文件不发布到 Releases。
+更换解压目录时，程序仍优先使用已记录的 GlazeNook 数据目录。请保留包含实际配置的旧目录；
+也可以退出程序后，在原位置保留数据目录并替换程序文件。
 通常无需再手动触发构建；仅在需要补打时从 `main` 使用 **Run workflow**。同一分支的新 push
 取消尚未完成的旧构建；手动触发不会取消正在运行的构建。
 
