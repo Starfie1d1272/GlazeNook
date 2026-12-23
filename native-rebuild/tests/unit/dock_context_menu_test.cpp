@@ -379,6 +379,11 @@ void SummonEdgeScenario() {
     edge.Reset(POINT{-400, 898}, monitors, Edge::Bottom, true);
     Check(edge.Move({-400, 899}, monitors, Edge::Bottom, true) == std::size_t{1},
           "fullscreen opt-in can request the physical edge despite a reserved work area");
+    const RECT bottomBar{-800, 781, -200, 840};
+    Check(DockSummonEdge::InRevealZone({-500, 899}, bottomBar, secondary.bounds, Edge::Bottom) &&
+          !DockSummonEdge::InRevealZone({-500, 750}, bottomBar, secondary.bounds, Edge::Bottom) &&
+          !DockSummonEdge::InRevealZone({10, 899}, bottomBar, secondary.bounds, Edge::Bottom),
+          "the return zone spans the Dock-to-edge corridor without keeping the Dock up on another screen");
     const DisplayMonitor clearPrimary{primary.device, primary.bounds, primary.bounds, true};
     const DisplayMonitor clearSecondary{secondary.device, secondary.bounds, secondary.bounds, false};
     const std::vector<DisplayMonitor> clearMonitors{clearPrimary, clearSecondary};

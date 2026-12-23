@@ -35,6 +35,20 @@ public:
         return false;
     }
 
+    // Include the corridor from the edge to the icons, but never a different
+    // monitor. Returning anywhere in this area resets the leave dwell.
+    static bool InRevealZone(POINT point, RECT bar, const RECT& screen, dock::Edge edge) {
+        if (!PtInRect(&screen, point) || IsRectEmpty(&bar)) return false;
+        InflateRect(&bar, 24, 24);
+        switch (edge) {
+        case dock::Edge::Bottom: bar.bottom = screen.bottom; break;
+        case dock::Edge::Top: bar.top = screen.top; break;
+        case dock::Edge::Left: bar.left = screen.left; break;
+        case dock::Edge::Right: bar.right = screen.right; break;
+        }
+        return PtInRect(&bar, point) != FALSE;
+    }
+
     void Reset(std::optional<POINT> point, const std::vector<DisplayMonitor>& screens, dock::Edge edge,
                bool includeMonitorEdge = false) {
         touching_ = !point || Target(*point, screens, edge, includeMonitorEdge).has_value();

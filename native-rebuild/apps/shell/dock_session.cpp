@@ -50,9 +50,19 @@ std::atomic_bool openingNotificationArea = false;
 constexpr UINT IconsUpdated = WM_APP + 0x7b1, RecycleDropped = WM_APP + 0x7b5, SummonedDockDismissed = WM_APP + 0x7b6;
 constexpr UINT EdgeSummonRequested = WM_APP + 0x7b7;
 constexpr UINT_PTR SettleTimer = 0x7b2, PollTimer = 0x7b3, PrepareTimer = 0x7b4;
-constexpr UINT_PTR EdgeSummonTimer = 0x7b8;
+constexpr UINT_PTR EdgeSummonTimer = 0x7b8, EdgeLeaveTimer = 0x7ba;
 constexpr UINT_PTR MotionTimer = 0x7b9;
-constexpr UINT EdgeSummonDwellMs = 150;
+constexpr UINT EdgeSummonDwellMs = 150, EdgeLeaveMs = 450;
+bool PointerButtonPressed() {
+    for (const auto button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
+        if (GetAsyncKeyState(button) < 0) return true;
+    return false;
+}
+bool IsTrayOverflow(HWND window) {
+    wchar_t name[64]{};
+    return window && GetClassNameW(window, name, 64) &&
+        (!wcscmp(name, L"NotifyIconOverflowWindow") || !wcscmp(name, L"TopLevelWindowForOverflowXamlIsland"));
+}
 constexpr int SummonHotkeyId = 0x7b6;
 // LumeWidgetMenu command codes for the Dock menus.
 enum Command : UINT {
@@ -220,7 +230,8 @@ struct DockSession::Impl {
     bool summonCapturing = false, summoned = false, summonHotkeyRegistered = false;
     DockSummonEdge summonEdge;
     std::optional<std::size_t> pendingEdgeSummon;
-    ULONGLONG edgeSummonAt = 0;
+    ULONGLONG edgeSummonAt = 0, edgeLeaveAt = 0;
+    bool edgeSummoned = false;
     HWND fullscreenEdgeForeground = nullptr;
     bool fullscreenEdgeDismissQueued = false;
     // Cover of the music playing elsewhere, polled at most once a second.
@@ -863,8 +874,14 @@ struct DockSession::Impl {
         if (encoded & 8) modifiers |= MOD_WIN;
         summonHotkeyRegistered = RegisterHotKey(helper, SummonHotkeyId, modifiers, code % 256) != FALSE;
     }
+    void ResetEdgeLeave() {
+        if (edgeLeaveAt && helper) KillTimer(helper, EdgeLeaveTimer);
+        edgeLeaveAt = 0;
+    }
     void EndSummon() {
         CancelEdgeSummon();
+        ResetEdgeLeave();
+        edgeSummoned = false;
         const bool wasSummoned = summoned;
         summoned = false;
         fullscreenEdgeForeground = nullptr;
@@ -897,7 +914,8 @@ struct DockSession::Impl {
     }
     void ObserveFullscreenEdge(const window_layer::Context& front, bool protectDockEdge) {
         if (!helper || !fullscreenEdgeForeground || fullscreenEdgeDismissQueued) return;
-        if (!protectDockEdge && OwnsSummonedUi(front.foreground)) return;
+        if (!protectDockEdge && (OwnsSummonedUi(front.foreground) || pendingMenu ||
+            OwnsSummonedUi(GetCapture()) || IsTrayOverflow(front.foreground))) return;
         if (protectDockEdge || front.foreground != fullscreenEdgeForeground || !FullscreenOnDisplay(front, summonedSlot)) {
             // The shared foreground observer is running inside a layer
             // refresh: defer Z-order changes until that refresh returns.
@@ -916,9 +934,7 @@ struct DockSession::Impl {
             CancelEdgeSummon();
             return;
         }
-        for (const auto button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2}) {
-            if (GetAsyncKeyState(button) < 0) { CancelEdgeSummon(); return; }
-        }
+        if (PointerButtonPressed()) { CancelEdgeSummon(); return; }
         // Re-read the foreground outside the low-level hook, including after
         // dwell. A queued request may have started in a different application.
         const auto front = window_layer::ReadContext();
@@ -935,20 +951,53 @@ struct DockSession::Impl {
             if (!SetTimer(helper, EdgeSummonTimer, EdgeSummonDwellMs, nullptr)) CancelEdgeSummon();
             return;
         }
-        CancelEdgeSummon();
-        summoned = false;
+        EndSummon();
         RaiseDock(slot, fullscreen);
+        edgeSummoned = summoned;
         if (summoned && fullscreen) fullscreenEdgeForeground = front.foreground;
     }
     bool OwnsSummonedUi(HWND window) const {
-        return window && (docks[summonedSlot]->OwnsInputWindow(window) ||
-                          window == launchpad.Handle() || window == launchpad.SearchHandle() ||
-                          window == collectionPopup.Handle() || window == controlCenter.Handle());
+        for (unsigned depth = 0; window && depth < 4; ++depth, window = GetWindow(window, GW_OWNER)) {
+            if (docks[summonedSlot]->OwnsInputWindow(window) || window == launchpad.Handle() ||
+                window == launchpad.SearchHandle() || window == collectionPopup.Handle() ||
+                window == controlCenter.Handle()) return true;
+        }
+        return false;
     }
     bool HitSummonedDock(POINT point) const {
         // The icon window includes transparent room for enlarged icons. Use
         // the actual hit so a click through this area dismisses the Dock.
         return OwnsSummonedUi(GetAncestor(WindowFromPoint(point), GA_ROOT));
+    }
+    bool NearSummonedDock(POINT cursor) const {
+        if (summonedSlot >= projected.size()) return false;
+        const auto& dockWindow = *docks[summonedSlot];
+        if (dockWindow.ContainsPreviewPoint(cursor)) return true;
+        return DockSummonEdge::InRevealZone(cursor, dockWindow.ScreenBounds(), projected[summonedSlot].bounds, prefs.edge);
+    }
+    void ArmEdgeLeave() {
+        if (edgeLeaveAt) return;
+        const auto due = GetTickCount64() + EdgeLeaveMs;
+        if (SetTimer(helper, EdgeLeaveTimer, EdgeLeaveMs, nullptr)) edgeLeaveAt = due;
+    }
+    void TrackEdgeLeave(POINT cursor) {
+        if (NearSummonedDock(cursor)) ResetEdgeLeave();
+        else ArmEdgeLeave();
+    }
+    void CheckEdgeLeave() {
+        if (!edgeLeaveAt || GetTickCount64() < edgeLeaveAt) return;
+        ResetEdgeLeave();
+        if (!edgeSummoned || !summoned) return;
+        POINT cursor{};
+        if (!GetCursorPos(&cursor) || NearSummonedDock(cursor)) return;
+        if (PointerButtonPressed() || GetCapture() || pendingMenu || openingNotificationArea.load() ||
+            IsTrayOverflow(GetForegroundWindow()) || HitSummonedDock(cursor) ||
+            IsWindowVisible(launchpad.Handle()) || IsWindowVisible(collectionPopup.Handle()) ||
+            IsWindowVisible(controlCenter.Handle())) {
+            ArmEdgeLeave();
+            return;
+        }
+        EndSummon();
     }
     static LRESULT CALLBACK SummonMouse(int code, WPARAM message, LPARAM data) {
         auto* self = current;
@@ -956,6 +1005,7 @@ struct DockSession::Impl {
                            message == WM_MBUTTONDOWN || message == WM_XBUTTONDOWN;
         if (code == HC_ACTION && self && self->helper) {
             const auto& mouse = *reinterpret_cast<const MSLLHOOKSTRUCT*>(data);
+            if (message == WM_MOUSEMOVE && self->edgeSummoned) self->TrackEdgeLeave(mouse.pt);
             if (message == WM_MOUSEMOVE && self->WantsEdgeSummon()) {
                 if (const auto slot = self->pendingEdgeSummon;
                     slot && !self->AtSummonEdge(mouse.pt, *slot))
@@ -965,7 +1015,8 @@ struct DockSession::Impl {
                     (!self->summoned || !self->docks[self->summonedSlot]->IsTemporarilySummoned()) &&
                     PostMessageW(self->helper, EdgeSummonRequested, 0, 0)) self->pendingEdgeSummon = slot;
             } else if (click && self->summoned && !self->HitSummonedDock(mouse.pt)) {
-                PostMessageW(self->helper, SummonedDockDismissed, 0, 0);
+                if (self->edgeSummoned) self->TrackEdgeLeave(mouse.pt);
+                else PostMessageW(self->helper, SummonedDockDismissed, 0, 0);
             } else if (click && self->pendingEdgeSummon) {
                 self->CancelEdgeSummon();
             }
@@ -1049,6 +1100,7 @@ struct DockSession::Impl {
         if (self && message == WM_HOTKEY && w == SummonHotkeyId) { self->BeginShortcutSummon(); return 0; }
         if (self && message == EdgeSummonRequested) { self->BeginEdgeSummon(false); return 0; }
         if (self && message == WM_TIMER && w == EdgeSummonTimer) { self->BeginEdgeSummon(true); return 0; }
+        if (self && message == WM_TIMER && w == EdgeLeaveTimer) { self->CheckEdgeLeave(); return 0; }
         if (self && message == SummonedDockDismissed) {
             if (!w || self->fullscreenEdgeDismissQueued) self->EndSummon();
             return 0;
