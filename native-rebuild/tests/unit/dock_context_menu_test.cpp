@@ -799,7 +799,7 @@ void Scenario() {
         startEvents.clear();
         SendMessageW(session.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, startPoint);
         SendMessageW(session.Handle(), WM_LBUTTONUP, 0, startPoint);
-        Check(startEvents == std::vector<int>{VK_LWIN, -VK_LWIN}, "Start left-click still opens Windows Start");
+        Check(startEvents == std::vector<int>{VK_LCONTROL, VK_ESCAPE, -VK_ESCAPE, -VK_LCONTROL}, "Start left-click opens Windows Start independently of the remapped Win key");
         Drag(session.Handle(), startPoint,
              MAKELPARAM(GET_X_LPARAM(startPoint), GET_Y_LPARAM(startPoint) - 155));
         Check(!session.Snapshot().showStartMenu, "dragging Start out of Dock unpins it");

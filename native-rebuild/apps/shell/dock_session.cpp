@@ -1435,15 +1435,16 @@ struct DockSession::Impl {
         EndSummon();
         if (GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0 ||
             GetAsyncKeyState(VK_CONTROL) < 0 || GetAsyncKeyState(VK_MENU) < 0 ||
-            GetAsyncKeyState(VK_SHIFT) < 0 || (quickLinks && GetAsyncKeyState('X') < 0)) return;
-        // Explorer owns both Start (Win) and the Start button context menu (Win+X).
+            GetAsyncKeyState(VK_SHIFT) < 0 || GetAsyncKeyState(quickLinks ? 'X' : VK_ESCAPE) < 0) return;
+        // Open Start using Ctrl+Esc, leaving the single Win key free for launchers.
+        // Explorer owns the Start button context menu (Win+X).
         INPUT input[4]{};
-        const UINT count = quickLinks ? 4u : 2u;
+        constexpr UINT count = 4;
         for (UINT i = 0; i < count; ++i) {
-            const bool win = i == 0 || i == count - 1;
+            const bool modifier = i == 0 || i == count - 1;
             input[i].type = INPUT_KEYBOARD;
-            input[i].ki.wVk = win ? VK_LWIN : 'X';
-            input[i].ki.dwFlags = (win ? KEYEVENTF_EXTENDEDKEY : 0) | (i >= count / 2 ? KEYEVENTF_KEYUP : 0);
+            input[i].ki.wVk = modifier ? (quickLinks ? VK_LWIN : VK_LCONTROL) : (quickLinks ? 'X' : VK_ESCAPE);
+            input[i].ki.dwFlags = (modifier && quickLinks ? KEYEVENTF_EXTENDEDKEY : 0) | (i >= count / 2 ? KEYEVENTF_KEYUP : 0);
         }
         const auto send = [&](UINT n, INPUT* keys) {
             return options.sendStartInput ? options.sendStartInput(n, keys, sizeof(INPUT)) : SendInput(n, keys, sizeof(INPUT));
@@ -1451,7 +1452,7 @@ struct DockSession::Impl {
         const UINT sent = send(count, input);
         if (sent && sent < count) {
             // A short write must only release keys that this request pressed.
-            const UINT releases = quickLinks && sent == 2 ? 2u : 1u;
+            const UINT releases = sent == 2 ? 2u : 1u;
             send(releases, input + count - releases);
         }
     }
