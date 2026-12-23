@@ -24,6 +24,11 @@ foreach ($asset in @('fonts/GeosansLight.ttf','fonts/Ruthligos.ttf','fonts/Anura
         throw "Unexpected asset in preview: $asset"
     }
 }
+$importer = Join-Path $PSScriptRoot 'import-lume-preferences.ps1'
+$tokens = $null; $parseErrors = $null
+$null = [System.Management.Automation.Language.Parser]::ParseFile($importer,[ref]$tokens,[ref]$parseErrors)
+if ($parseErrors.Count) { throw ($parseErrors -join [Environment]::NewLine) }
+Copy-Item -LiteralPath $importer -Destination $stage
 foreach ($file in @('LICENSE','THIRD-PARTY.md')) {
     Copy-Item -LiteralPath (Join-Path $repo $file) -Destination $stage
 }
@@ -41,7 +46,11 @@ https://developer.microsoft.com/microsoft-edge/webview2/#download
 
 Exit Lume from its tray menu before starting GlazeNook. Exit GlazeNook
 from its tray menu before starting Lume again or deleting the test folder.
-The two apps use separate data; GlazeNook does not import Lume settings.
+The two apps use separate data. To import selected preferences once, exit both
+apps and run import-lume-preferences.ps1 with -SourceDirectory <Lume data folder>.
+It preserves existing GlazeNook preference files.
+When trying a newer folder, the app keeps using its registered data directory.
+Keep the old data directory; do not delete it along with an older build.
 This preview supports local image wallpaper and the Windows system media controls.
 Sign-in, app updates, automatic startup, video wallpaper, and minimize animations
 are not included.

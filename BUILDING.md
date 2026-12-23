@@ -67,12 +67,26 @@ node --test tests/
 `GlazeNook-Windows-x64-<commit>` artifact。解压其中的 ZIP，保留整个 GlazeNook 文件夹，运行
 `GlazeNook.exe`。`SHA256SUMS.txt` 用于核对 ZIP。电脑需要 Microsoft Edge WebView2 Runtime；
 不需要运行安装程序。试用文件不发布到 Releases。
+更换解压目录时，程序仍优先使用已记录的 GlazeNook 数据目录。请保留包含实际配置的旧目录；
+也可以退出程序后，在原位置保留数据目录并替换程序文件。
 通常无需再手动触发构建；仅在需要补打时从 `main` 使用 **Run workflow**。同一分支的新 push
 取消尚未完成的旧构建；手动触发不会取消正在运行的构建。
 
 本轮用于体验 Dock、桌面小组件、文件收纳及静态本地壁纸。解压包不含上游安装器、账号登录、
 自动启动、自动更新、通知签名包、最小化动画或视频壁纸运行时。此构建保留原版项目及第三方署名。
 归档上游 Inno Setup 脚本仅供对照，不是 GlazeNook 的构建入口。
+
+### 从 Lume 导入已有设置（可选）
+
+先启动 GlazeNook 一次，随后从托盘退出 GlazeNook 和 Lume。在解压目录打开 PowerShell，运行：
+
+```powershell
+.\import-lume-preferences.ps1 -SourceDirectory 'D:\Lume\Data'
+```
+
+将示例路径替换为旧版实际数据目录（可查看 `HKCU\Software\Lume\DataDirectory`）。
+脚本仅导入支持的同机组件设置，没有覆盖已有 GlazeNook 文件；包含无法确认的旧路径时，
+跳过相应配置并提示。账户、缓存、壁纸库、任务栏恢复记录和自动更新记录不导入。
 
 ## 5. 重新生成音乐特效包（可选）
 
