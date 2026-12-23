@@ -77,5 +77,6 @@ struct Status {
     bool active = false;
     // Hiding is applied independently of transparency, including Dock demand.
     bool hideApplied = false, effectiveAutoHide = false, fullyHidden = false, autoHideDemand = false;
+    bool transparencyRequested = false;
 };
 }  // namespace lume::taskbar

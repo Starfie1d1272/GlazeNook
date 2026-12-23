@@ -29,7 +29,7 @@ public:
 class Port final : public ITaskbarPort {
 public:
     Files* files = nullptr;
-    int touches = 0, starts = 0, stops = 0, writes = 0, releases = 0, resetFailures = 0;
+    int touches = 0, starts = 0, stops = 0, writes = 0, releases = 0, resetFailures = 0, transparencyAcquires = 0;
     bool autoHide = false, core = false, failRestore = false, failStart = false;
     bool fullyHidden = false, failAutoHideEnableAfterWrite = false;
     std::uint64_t failHideWindow = 0;
@@ -39,6 +39,7 @@ public:
     std::vector<Appearance> windows{{10, 20, 30, 3, 4, 5, 6}, {11, 20, 30, 1, 8, 9, 10}};
     Error Acquire(bool transparency, Mode& out) override {
         ++touches; out = mode;
+        if (transparency) ++transparencyAcquires;
         return transparency && transparencyAcquireError != Error::None ? transparencyAcquireError : acquireError;
     }
     void Release() override { ++releases; }
@@ -104,13 +105,14 @@ int main() {
         Visibility second = first; second.window = 102;
         hidden.visibility = {first, second};
         Controller c(hiddenStore, "taskbar.json", hidden);
-        Preferences p; p.enabled = true; p.transparentTaskbar = false; p.autoHideTaskbar = true;
+        Preferences p; p.enabled = true; p.autoHideTaskbar = true;
         p.hideBehavior = HideBehavior::FullyHidden;
-        Check(c.Apply(p) && hidden.fullyHidden && hidden.autoHide && c.Journal().hiddenTaskbars.size() == 2,
-              "full hiding applies to primary and secondary taskbars without transparency");
+        Check(c.Apply(p) && hidden.fullyHidden && hidden.autoHide && c.Journal().hiddenTaskbars.size() == 2 &&
+              c.Journal().preferences == p && !c.Snapshot().transparencyRequested && hidden.transparencyAcquires == 0,
+              "full hiding applies to all taskbars without acquiring transparency, preserving the saved preference");
         c.SetTrayReveal(true);
         Check(c.Tick()&&!hidden.fullyHidden&&!hidden.autoHide&&c.Journal().preferences==p&&
-              c.Journal().hiddenTaskbars.empty()&&hidden.starts==0,
+              c.Journal().hiddenTaskbars.empty()&&!c.Snapshot().transparencyRequested&&hidden.starts==0,
               "tray access restores full hiding and auto-hide without changing preferences or starting transparency");
         c.SetTrayReveal(false);
         Check(c.Tick()&&hidden.fullyHidden&&hidden.autoHide&&c.Journal().hiddenTaskbars.size()==2,
@@ -123,14 +125,16 @@ int main() {
         Check(c.Tick() && c.Journal().hiddenTaskbars.size() == 1 &&
               c.Journal().hiddenTaskbars[0].processCreated == 31, "Explorer restart and display removal retire obsolete identities");
         p.hideBehavior = HideBehavior::AutoHide;
-        Check(c.Apply(p) && !hidden.fullyHidden && hidden.autoHide && c.Journal().hiddenTaskbars.empty(),
-              "switching back restores windows but preserves edge auto-hide");
+        Check(c.Apply(p) && !hidden.fullyHidden && hidden.autoHide && c.Journal().hiddenTaskbars.empty() &&
+              c.Snapshot().transparencyRequested && hidden.core && hidden.starts == 1,
+              "switching back restores taskbar visibility and the saved transparency preference");
         p.hideBehavior = HideBehavior::FullyHidden;
         hidden.visibility.push_back(second);
         hidden.failHideWindow = second.window;
-        Check(!c.Apply(p) && !c.Snapshot().pendingRecovery && c.Snapshot().error == Error::ApplyVisibility &&
-              !c.Snapshot().hideApplied && !hidden.fullyHidden && !hidden.autoHide && c.Journal().preferences == p,
-              "failed secondary hide rolls back primary visibility and native auto-hide without discarding preferences");
+        Check(!c.Apply(p) && c.Snapshot().error == Error::ApplyVisibility && hidden.core &&
+              !c.Snapshot().hideApplied && !hidden.fullyHidden && !hidden.autoHide &&
+              c.Journal().hiddenTaskbars.empty() && !c.Journal().ownsAutoHide && c.Journal().preferences == p,
+              "failed secondary hide rolls back visibility and auto-hide without stopping existing transparency");
         hidden.failRestore = true;
         Check(!c.Tick() && c.Snapshot().pendingRecovery && !hidden.autoHide &&
               c.Journal().hiddenTaskbars.size() == 2 && !c.Journal().ownsAutoHide,
@@ -138,11 +142,12 @@ int main() {
         hidden.failRestore = false;
         hidden.failHideWindow = 0;
         hidden.failAutoHideEnableAfterWrite = true;
-        Check(!c.Tick() && !c.Snapshot().pendingRecovery && c.Snapshot().error == Error::ApplyAutoHide &&
-              !hidden.fullyHidden && !hidden.autoHide,
+        Check(!c.Tick() && c.Snapshot().error == Error::ApplyAutoHide &&
+              !hidden.fullyHidden && !hidden.autoHide && c.Journal().hiddenTaskbars.empty() && !c.Journal().ownsAutoHide,
               "failed auto-hide readback restores a native setting already changed by Windows");
         hidden.failAutoHideEnableAfterWrite = false;
-        Check(c.Tick() && hidden.fullyHidden && hidden.autoHide, "failed full hide can retry");
+        Check(c.Tick() && hidden.fullyHidden && hidden.autoHide && !hidden.core && hidden.starts == 1,
+              "successful full-hide retry stops the running transparency core");
         p.autoHideTaskbar = false;
         Check(c.Apply(p) && !hidden.fullyHidden && !hidden.autoHide && p.hideBehavior == HideBehavior::FullyHidden,
               "hiding switch off restores visibility while remembering behavior");
@@ -259,15 +264,15 @@ int main() {
               "withdrawn demand restores the original visible taskbar");
         Preferences visible; visible.enabled = true; visible.autoHideTaskbar = false;
         c.SetAutoHideDemand(true);
-        Check(c.Apply(visible) && win11.autoHide && win11.starts == 1,
-              "demand overrides a visible-taskbar preference but keeps transparency");
+        Check(c.Apply(visible) && win11.autoHide && win11.starts == 0 && !c.Snapshot().transparencyRequested,
+              "Dock demand overrides the visible-taskbar preference without starting transparency");
         c.SetAutoHideDemand(false);
-        Check(c.Tick() && !win11.autoHide && !win11.fullyHidden && win11.core,
-              "user preference applies again once demand ends");
+        Check(c.Tick() && !win11.autoHide && !win11.fullyHidden && win11.core && win11.starts == 1,
+              "the saved transparency preference applies again once demand ends");
         visible.autoHideTaskbar = true;
         c.SetAutoHideDemand(true);
-        Check(c.Apply(visible) && win11.fullyHidden && c.Journal().preferences.hideBehavior == HideBehavior::AutoHide,
-              "replacement fully hides even when the saved taskbar option is plain auto-hide");
+        Check(c.Apply(visible) && win11.fullyHidden && !win11.core && c.Journal().preferences.hideBehavior == HideBehavior::AutoHide,
+              "replacement fully hides and stops transparency even when the saved option is plain auto-hide");
         c.SetAutoHideDemand(false);
         Check(c.Tick() && win11.autoHide && !win11.fullyHidden && c.Shutdown() && !win11.autoHide,
               "releasing replacement restores plain auto-hide, then shutdown restores the OS baseline");
@@ -279,7 +284,7 @@ int main() {
               "shutdown keeps a taskbar the user had already auto-hidden");
     }
     {
-        // Transparency payload or access errors must not discard hiding edits.
+        // When the tray can appear (edge auto-hide), transparency failures must not discard hiding edits.
         for (const auto failure : {Error::MissingPayload, Error::PayloadIntegrity, Error::FrameworkInstall,
                                    Error::Conflict, Error::CoreAccessDenied}) {
             Files hideFiles; RecordStore hideStore(hideFiles);
@@ -289,27 +294,20 @@ int main() {
             denied.visibility = {window};
             Controller c(hideStore, "taskbar.json", denied);
             Preferences hidden; hidden.enabled = true; hidden.autoHideTaskbar = true;
-            hidden.hideBehavior = HideBehavior::FullyHidden;
-            Check(!c.Apply(hidden) && c.Snapshot().error == failure && denied.autoHide && denied.fullyHidden &&
-                  c.Snapshot().hideApplied && c.Snapshot().effectiveAutoHide && c.Snapshot().fullyHidden,
+            Check(!c.Apply(hidden) && c.Snapshot().error == failure && denied.autoHide &&
+                  c.Snapshot().hideApplied && c.Snapshot().effectiveAutoHide && !c.Snapshot().fullyHidden,
                   "transparency acquisition failure preserves applied hiding");
-            Check(c.Journal().preferences == hidden && c.Journal().hiddenTaskbars.size() == 1 && denied.starts == 0,
+            Check(c.Journal().preferences == hidden && c.Journal().hiddenTaskbars.empty() && denied.starts == 0,
                   "hiding preference is durable even when transparency cannot acquire");
             const auto starts = denied.starts, stops = denied.stops, resets = denied.resetFailures;
-            denied.fullyHidden = false;
-            Check(c.MaintainHiding() && denied.autoHide && denied.fullyHidden && c.Snapshot().hideApplied &&
+            Check(c.MaintainHiding() && denied.autoHide && c.Snapshot().hideApplied &&
                   c.Snapshot().error == failure && !c.Snapshot().running && denied.starts == starts &&
                   denied.stops == stops && denied.resetFailures == resets,
                   "paused transparency still maintains hiding without a core retry");
-            denied.visibility.clear();
-            denied.failRestore = true;
-            Check(!c.MaintainHiding() && !c.Snapshot().hideApplied && c.Snapshot().error == failure &&
-                  !denied.autoHide && c.Journal().hiddenTaskbars.size() == 1 &&
-                  denied.starts == starts && denied.stops == stops,
-                  "missing taskbars roll back auto-hide while retaining unresolved visibility recovery");
-            denied.failRestore = false;
-            denied.visibility = {window};
-            Check(c.MaintainHiding() && c.Snapshot().hideApplied, "hiding recovers when the taskbar returns");
+            hidden.hideBehavior = HideBehavior::FullyHidden;
+            Check(c.Apply(hidden) && denied.fullyHidden && c.Snapshot().error == Error::None &&
+                  !c.Snapshot().transparencyRequested && denied.starts == starts,
+                  "full hiding no longer depends on the unavailable transparency core");
             const auto resetFailures = denied.resetFailures;
             hidden.autoHideTaskbar = false;
             Check(!c.Apply(hidden) && !denied.autoHide && !denied.fullyHidden && c.Snapshot().hideApplied &&

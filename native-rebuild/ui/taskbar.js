@@ -54,13 +54,14 @@ export function taskbarStatus(state) {
   if(message)return hideApplied?`${message}${t('；','; ')}${hideMessage}`:message;
   if(state.taskbar.enabled && !state.taskbar.running)return t('任务栏服务未运行，尚未应用设置，请重新启用','The taskbar service is not running. Settings have not been applied. Enable it again.');
   if(!state.taskbar.enabled && state.taskbar.running && !state.taskbar.autoHideDemand)return t('任务栏服务尚未停止，请再次关闭功能重试','The taskbar service has not stopped. Try disabling it again.');
-  if(state.taskbar.enabled && state.taskbar.transparentTaskbar && state.taskbar.effectStatus!=='applied') {
+  if((state.taskbar.transparencyRequested ?? (state.taskbar.enabled && state.taskbar.transparentTaskbar)) &&
+      state.taskbar.effectStatus!=='applied') {
     const transparent=state.taskbar.effectStatus==='failed'?t('任务栏背景透明效果应用失败，请导出问题反馈报告','Taskbar background transparency failed. Export a diagnostic report.'):
       t('任务栏服务正在运行，正在等待背景透明效果确认','The taskbar service is running. Waiting for background transparency confirmation.');
     return hideApplied?`${transparent}${t('；','; ')}${hideMessage}`:transparent;
   }
   if(hiding && !hideApplied)return t('正在等待任务栏隐藏效果确认','Waiting for taskbar hiding confirmation.');
-  if(hideApplied && !state.taskbar.enabled)return hideMessage;
+  if(hideApplied && (state.taskbar.fullyHidden || !state.taskbar.enabled))return hideMessage;
   if(state.taskbarStatus==='applied')return state.taskbar.enabled?t('任务栏设置已应用','Taskbar settings applied'):t('已关闭功能，原任务栏设置已恢复','Feature disabled. Original taskbar settings restored.');
   return '';
 }

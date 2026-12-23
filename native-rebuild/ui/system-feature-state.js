@@ -50,7 +50,8 @@ export function reduceSystemFeatureState(state,event) {
       const failed=!!m.error || m.loadStatus==="failed" || m.pendingRecovery ||
         (m.enabled&&!m.running) || (!m.enabled&&m.running&&!m.autoHideDemand);
       const pending=m.applying || (state.taskbarRequestRevision!==null && m.revision<=state.taskbarRequestRevision && !failed);
-      const confirmed=(!m.enabled||!m.transparentTaskbar||m.effectStatus==='applied') &&
+      const transparencyRequested=m.transparencyRequested ?? (m.enabled && m.transparentTaskbar);
+      const confirmed=(!transparencyRequested||m.effectStatus==='applied') &&
         (!((m.enabled&&m.autoHideTaskbar)||m.autoHideDemand)||m.hideApplied===true);
       const completed=state.taskbarRequestRevision!==null && m.revision>state.taskbarRequestRevision && !pending && !failed && confirmed && m.loadStatus==="loaded";
       const {enabled,running,transparentTaskbar,autoHideTaskbar,hideBehavior,applying,pendingRecovery,taskbars,mode}=m;
@@ -60,7 +61,7 @@ export function reduceSystemFeatureState(state,event) {
       // feature as off until the apply completes.
       const preferences=m.applying && state.taskbarRequestRevision!==null ? {enabled:state.taskbar.enabled,transparentTaskbar:state.taskbar.transparentTaskbar,autoHideTaskbar:state.taskbar.autoHideTaskbar,hideBehavior:state.taskbar.hideBehavior} : {enabled,transparentTaskbar,autoHideTaskbar,hideBehavior};
       return {...state,taskbar:{...preferences,running,applying,pendingRecovery,taskbars,mode,
-        effectStatus:m.effectStatus || (enabled&&transparentTaskbar?'pending':'inactive'),taskbarType:m.taskbarType||'unknown',stage:m.stage||'',hresult:m.hresult||0,
+        transparencyRequested,effectStatus:m.effectStatus || (transparencyRequested?'pending':'inactive'),taskbarType:m.taskbarType||'unknown',stage:m.stage||'',hresult:m.hresult||0,
         registeredTaskbars:m.registeredTaskbars||0,backgrounds:m.backgrounds||0,appliedTaskbars:m.appliedTaskbars||0,
         hideApplied:m.hideApplied===true,effectiveAutoHide:m.effectiveAutoHide===true,fullyHidden:m.fullyHidden===true,autoHideDemand:m.autoHideDemand===true},
         taskbarRevision:m.revision,taskbarRequestRevision:pending?state.taskbarRequestRevision:null,

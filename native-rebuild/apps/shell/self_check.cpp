@@ -298,6 +298,8 @@ void ApplyTaskbarRuntimeState(SelfCheck& check, const nlohmann::json& modules) {
         code << "0x" << std::hex << static_cast<std::uint32_t>(hr);
         evidence += (evidence.empty() ? "" : "，") + code.str();
     }
+    const bool transparent = state.contains("transparencyRequested") ? flag("transparencyRequested")
+        : flag("enabled") && flag("transparentTaskbar");
     const bool hiding = (flag("enabled") && flag("autoHideTaskbar")) || flag("autoHideDemand");
     const bool hideApplied = hiding && flag("hideApplied") && flag("effectiveAutoHide");
     const auto hideDetail = flag("fullyHidden") ? "任务栏完全隐藏已应用" :
@@ -320,7 +322,7 @@ void ApplyTaskbarRuntimeState(SelfCheck& check, const nlohmann::json& modules) {
         if (flag("applying") || (flag("enabled") && !flag("running"))) {
             check.status = CheckStatus::Unknown;
             check.detail = "任务栏服务尚未完成初始化，尚未确认效果";
-        } else if (flag("enabled") && flag("transparentTaskbar") && effect != "applied") {
+        } else if (transparent && effect != "applied") {
             check.status = effect == "failed" ? CheckStatus::Problem : CheckStatus::Unknown;
             check.detail = effect == "failed" ? "任务栏背景透明效果应用失败" : "任务栏服务正在运行，但尚未确认背景透明效果";
             if (hideApplied) check.detail += std::string("；") + hideDetail;
@@ -328,7 +330,7 @@ void ApplyTaskbarRuntimeState(SelfCheck& check, const nlohmann::json& modules) {
         } else if (hiding && !hideApplied) {
             check.status = CheckStatus::Unknown;
             check.detail = "尚未确认任务栏隐藏效果";
-        } else if (flag("enabled") && flag("transparentTaskbar")) {
+        } else if (transparent) {
             check.detail = "任务栏背景透明效果已确认";
             if (hideApplied) check.detail += std::string("；") + hideDetail;
         } else if (hideApplied) check.detail = hideDetail;
@@ -353,8 +355,13 @@ std::vector<SelfCheck> RunSelfChecks(const fs::path& installDirectory, const nlo
     if (modules.is_object()) {
         const auto state = modules.find("taskbar-state");
         if (state != modules.end() && state->is_object()) {
-            const auto enabled = state->find("transparentTaskbar");
-            if (enabled != state->end() && enabled->is_boolean()) transparency = enabled->get<bool>();
+            for (const char* key : {"transparencyRequested", "transparentTaskbar"}) {
+                const auto enabled = state->find(key);
+                if (enabled != state->end() && enabled->is_boolean()) {
+                    transparency = enabled->get<bool>();
+                    break;
+                }
+            }
         }
     }
     try { checks.push_back(Taskbar(installDirectory, transparency)); }

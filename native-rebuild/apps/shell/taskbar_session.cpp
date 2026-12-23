@@ -69,6 +69,7 @@ struct TaskbarSession::Impl {
             {"pendingRecovery", status.state.pendingRecovery}, {"taskbars", status.state.taskbars},
             {"hideApplied", status.state.hideApplied}, {"effectiveAutoHide", status.state.effectiveAutoHide},
             {"fullyHidden", status.state.fullyHidden}, {"autoHideDemand", status.state.autoHideDemand},
+            {"transparencyRequested", status.state.transparencyRequested},
             {"effectStatus", status.transparency.effectStatus}, {"stage", status.transparency.stage},
             {"taskbarType", status.transparency.taskbarType},
             {"hresult", status.transparency.hresult},

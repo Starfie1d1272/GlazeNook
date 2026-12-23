@@ -21,6 +21,15 @@ Preferences Controller::Effective() const {
     }
     return value;
 }
+bool Controller::TransparencyRequested() const {
+    const auto& saved = record_.preferences;
+    // A brief tray reveal does not switch back to the ordinary appearance
+    // policy. Start transparency again only when full hiding is no longer in
+    // effect (including when the user overrides it in Windows).
+    return saved.enabled && saved.transparentTaskbar &&
+        (yieldedAutoHide_ || (!autoHideDemand_ &&
+            !(saved.autoHideTaskbar && saved.hideBehavior == HideBehavior::FullyHidden)));
+}
 bool Controller::Fail(Error error) {
     error_ = error; running_ = false;
     if (acquired_ && !HasRecovery(record_)) {
@@ -57,9 +66,7 @@ bool Controller::Apply(Preferences preferences) {
     const auto previous = record_.preferences;
     if (preferences.enabled != previous.enabled || preferences.autoHideTaskbar != previous.autoHideTaskbar ||
         preferences.hideBehavior != previous.hideBehavior) observingAutoHide_ = yieldedAutoHide_ = false;
-    if (preferences.enabled && preferences.transparentTaskbar &&
-        (!previous.enabled || !previous.transparentTaskbar || preferences == previous))
-        port_.ResetCoreFailure();
+    const bool retryTransparency = !previous.enabled || !previous.transparentTaskbar || preferences == previous;
     if (!(record_.preferences == preferences)) {
         // Hiding has no dependency on the transparency core or its frameworks.
         // Persist the request under ownership before validating that optional
@@ -68,6 +75,7 @@ bool Controller::Apply(Preferences preferences) {
         auto next = record_; next.preferences = preferences;
         if (!Save(std::move(next))) return false;
     }
+    if (retryTransparency && TransparencyRequested()) port_.ResetCoreFailure();
     return Tick();
 }
 bool Controller::RestoreOwned() {
@@ -265,10 +273,11 @@ bool Controller::Tick() {
         auto next = record_; next.ownsCore = false;
         if (!Save(std::move(next))) return false;
     }
-    if (preferences.transparentTaskbar && !transparencyAcquired_) {
+    const bool transparency = TransparencyRequested();
+    if (transparency && !transparencyAcquired_) {
         if (!Acquire(true)) return false;
     }
-    if (!preferences.transparentTaskbar) {
+    if (!transparency) {
         if (record_.ownsCore) {
             error = port_.StopCore(!startedCore_);
             if (error != Error::None) return Fail(error);
@@ -282,6 +291,7 @@ bool Controller::Tick() {
             auto next = record_; next.appearances.pop_back();
             if (!Save(std::move(next))) return false;
         }
+        transparencyAcquired_ = false;
     } else if (mode_ == Mode::Classic) {
         std::vector<Appearance> windows;
         error = port_.ReadClassic(windows);
@@ -347,6 +357,7 @@ Status Controller::Snapshot() const {
     status.effectiveAutoHide = effective.enabled && effective.autoHideTaskbar && !yieldedAutoHide_;
     status.fullyHidden = status.effectiveAutoHide && effective.hideBehavior == HideBehavior::FullyHidden;
     status.autoHideDemand = autoHideDemand_;
+    status.transparencyRequested = TransparencyRequested();
     return status;
 }
 }  // namespace lume::taskbar
