@@ -112,7 +112,7 @@ struct Probe {
             Check(reopenedDisabled,"reopened real WebView receives the persisted disabled setting before the next click");
             Check(showRunning&&enabled&&controlCenter&&pinnedCount==pinned.size(),
                   "reopened settings switch restores the native running area");
-            Check(visibleItems>pinned.size()+6,"manager's running Lume entry returns when running area is enabled");
+            Check(visibleItems>=pinned.size()+6,"enabling the running area retains the fixed manager and controls");
             Check(DockWindow()==dock,"settings reopen and toggle reuse the same native Dock window");
             CheckStored(true);
             Check(!app->ClockRunning()&&!app->CalendarRunning(),"Dock settings do not enable unrelated widgets");

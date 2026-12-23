@@ -309,8 +309,8 @@ void RunningAreaScenario() {
           hidden.front().kind == dock::Kind::Launchpad && hidden.back().kind == dock::Kind::SystemTray,
           "fixed applications, fixed Lume, launchpad and control center stay visible");
     Check(disabled.value("visibleItems", std::size_t{0}) == hidden.size() &&
-          initial.value("visibleItems", std::size_t{0}) > hidden.size(),
-          "real Dock item projection removes the manager running entry immediately");
+          initial.value("visibleItems", std::size_t{0}) >= hidden.size(),
+          "real Dock projection retains the fixed manager without a duplicate running entry");
     const auto clickSystem = [&](const std::vector<dock::Item>& projection, dock::Kind kind) {
         const auto item = std::find_if(projection.begin(), projection.end(), [=](const auto& i) { return i.kind == kind; });
         Check(item != projection.end(), "expected system icon is visible");
@@ -799,7 +799,7 @@ void Scenario() {
         startEvents.clear();
         SendMessageW(session.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, startPoint);
         SendMessageW(session.Handle(), WM_LBUTTONUP, 0, startPoint);
-        Check(startEvents == std::vector<int>{VK_LWIN, -VK_LWIN}, "Start left-click still opens Windows Start");
+        Check(startEvents == std::vector<int>{VK_LCONTROL, VK_ESCAPE, -VK_ESCAPE, -VK_LCONTROL}, "Start left-click opens Windows Start independently of the remapped Win key");
         Drag(session.Handle(), startPoint,
              MAKELPARAM(GET_X_LPARAM(startPoint), GET_Y_LPARAM(startPoint) - 155));
         Check(!session.Snapshot().showStartMenu, "dragging Start out of Dock unpins it");

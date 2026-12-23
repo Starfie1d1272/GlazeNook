@@ -227,8 +227,8 @@ int main() {
         Check(quiet.size() == 3 && quiet.back().kind == Kind::Pinned, "resident widgets alone add no running Lume or separator");
         manager.lumeVisible = true;
         const auto both = DockItemsFor(manager, targets, other, key, executable, true);
-        Check(both.size() == 7 && both[2].kind == Kind::Lume && both.back().kind == Kind::Running &&
-              MotionKey(both[2]) != MotionKey(both.back()), "fixed and running Lume have independent animation identities");
+        Check(both.size() == 6 && both[2].kind == Kind::Lume && both[2].running && both.back().name == "Editor",
+              "the open fixed manager appears once, with its running dot");
         auto duplicate = other;
         duplicate.push_back({"c:\\lume\\LUME.EXE", "Lume"});
         Check(DockItemsFor(manager, targets, duplicate, key, executable, true).size() == both.size(),
@@ -307,8 +307,8 @@ int main() {
             {launcherUi, "WeGame UI", false, 12}, {"C:\\Apps\\editor.exe", "Editor"},
             {"C:\\Apps\\editor.exe", "Editor duplicate"}, {targets[1].path, "Music", true}};
         const auto before = DockItemsFor(visibility, resolved, active, key, executable, true);
-        Check(before.size() == 9 && before[5].kind == Kind::Separator &&
-              before[6].name == "WeGame UI" && before[7].name == "Editor" && before[8].path == executable,
+        Check(before.size() == 8 && before[5].kind == Kind::Separator &&
+              before[6].name == "WeGame UI" && before[7].name == "Editor",
               "enabled running section preserves first-seen app order and the open manager");
         visibility.runningPreview = true;
         const auto previews = DockItemsFor(visibility, resolved, active, key, executable, true);

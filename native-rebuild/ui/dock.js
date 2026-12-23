@@ -33,7 +33,7 @@ const animationOptions=()=>[['animation',t('启用神灯动画','Enable Genie an
 function animationGroup(dock,disabled){
   const row=([key,label,fallback])=>`<div class="setting-row"><label>${label}</label>${toggle(dock[key]??fallback,label,'dock-'+key,disabled||key!=='animation'&&!dock.animation)}</div>`;
   const [master,...options]=animationOptions();
-  return settingsGroup(row(master)+`<div data-dock-animation-options${dock.animation?'':' hidden'}><div class="setting-row">${rangeControl('dock-animation-duration',t('动画时长','Duration'),dock.animationDuration??dockAnimationDurationDefault,50,2000,' ms',disabled||!dock.animation)}</div>${options.map(row).join('')}</div>`,t('动画','Animation'));
+  return `<div data-dock-animation-group${dock.animationAvailable===false?' hidden':''}>`+settingsGroup(row(master)+`<div data-dock-animation-options${dock.animation?'':' hidden'}><div class="setting-row">${rangeControl('dock-animation-duration',t('动画时长','Duration'),dock.animationDuration??dockAnimationDurationDefault,50,2000,' ms',disabled||!dock.animation)}</div>${options.map(row).join('')}</div>`,t('动画','Animation'))+'</div>';
 }
 const inRange=(value,min,max)=>Number.isInteger(value)&&value>=min&&value<=max;
 
@@ -41,7 +41,7 @@ export function validDockState(message) {
   const keys=['version','type','enabled','running','material','reflection','systemTray',
     'iconScale','position','bottomOffset','iconSpacing','pinned','added',
     'materialStatus','loadStatus','error','result','saved'];
-  const optional=['screen','screenCount','screenNames','reflectionRatio','reflectionTransparency','showRunning','runningPreview','animation','animateRestore','animateLaunch','animateClose','animationDuration','showStartMenu','launchpadEnabled','edge','showNotificationArea','replaceTaskbar','reserveWorkArea','summonEnabled','summonMode','summonShortcutCode','summonHotkeyRegistered','visibleItems','layersVisible','missingIcons','iconCachePaths','launchpadScale','launchpadIconScale','launchpadMaximized','launchpadRemoved','positionMode','positionOffset'];
+  const optional=['screen','screenCount','screenNames','reflectionRatio','reflectionTransparency','showRunning','runningPreview','animationAvailable','animation','animateRestore','animateLaunch','animateClose','animationDuration','showStartMenu','launchpadEnabled','edge','showNotificationArea','replaceTaskbar','reserveWorkArea','summonEnabled','summonMode','summonShortcutCode','summonHotkeyRegistered','visibleItems','layersVisible','missingIcons','iconCachePaths','launchpadScale','launchpadIconScale','launchpadMaximized','launchpadRemoved','positionMode','positionOffset'];
   return !!message&&typeof message==='object'&&!Array.isArray(message)&&
     keys.every(key=>Object.hasOwn(message,key))&&Object.keys(message).every(key=>keys.includes(key)||optional.includes(key))&&
     message.version===1&&message.type==='dock-state'&&
@@ -58,7 +58,7 @@ export function validDockState(message) {
     (message.positionMode===undefined||['center','left','right'].includes(message.positionMode))&&
     (message.positionOffset===undefined||inRange(message.positionOffset,0,50))&&
     (!Object.hasOwn(message,'showRunning')||typeof message.showRunning==='boolean')&&
-    ['animation','animateRestore','animateLaunch','animateClose'].every(key=>!Object.hasOwn(message,key)||typeof message[key]==='boolean')&&
+    ['animationAvailable','animation','animateRestore','animateLaunch','animateClose'].every(key=>!Object.hasOwn(message,key)||typeof message[key]==='boolean')&&
     (!Object.hasOwn(message,'animationDuration')||inRange(message.animationDuration,50,2000))&&
     (!Object.hasOwn(message,'runningPreview')||typeof message.runningPreview==='boolean')&&
     (!Object.hasOwn(message,'launchpadEnabled')||typeof message.launchpadEnabled==='boolean')&&
@@ -77,7 +77,7 @@ export function validDockState(message) {
     (message.iconCachePaths===undefined||inRange(message.iconCachePaths,0,256)) &&
     ['inactive','native-ready','native-starting','transparent-fallback'].includes(message.materialStatus)&&
     ['fresh','loaded','recovered','failed'].includes(message.loadStatus)&&
-    ['','screen','runtime','save','rollback','launchpad','collection-popup','limit'].includes(message.error)&&['snapshot','applied'].includes(message.result)&&
+    ['','screen','runtime','animation','save','rollback','launchpad','collection-popup','limit'].includes(message.error)&&['snapshot','applied'].includes(message.result)&&
     (!message.saved||(message.result==='applied'&&message.error===''&&message.loadStatus==='loaded'));
 }
 
@@ -186,6 +186,7 @@ export function dockStatus(state) {
   if(state.dockStatus==='unavailable')return t('桌面宿主未连接，Dock 设置未保存','Desktop host disconnected. Dock settings were not saved.');
   if(state.dockStatus==='error')return {
     screen:t('所选屏幕未连接，请重新选择','The selected screen is disconnected. Choose another screen.'),
+    animation:t('神灯动画未能启用','Genie animation could not be enabled.'),
     runtime:t('Dock 启动失败，请检查安装文件','Could not start the Dock. Check the installation files.'),
     save:t('Dock 设置保存失败，请重试','Could not save Dock settings. Please try again.'),
     rollback:t('Dock 恢复失败，请重新启用','Could not restore the Dock. Enable it again.'),
@@ -262,9 +263,7 @@ export function dockPage(state,tab='dock') {
     (systemTrayAvailable?`<div class="setting-row"><label>${t('控制中心','Control center')}</label>${toggle(state.dock.systemTray,t('控制中心','Control center'),'dock-system-tray',disabled)}</div>`:'')+
     `<div class="setting-row"><label>${t('系统托盘','System tray')}</label>${toggle(state.dock.showNotificationArea??true,t('系统托盘','System tray'),'dock-show-notification-area',disabled)}</div>`+
     `<div class="setting-row"><label>${t('接管系统任务栏','Replace Windows taskbar')}</label>${toggle(state.dock.replaceTaskbar??false,t('接管系统任务栏','Replace Windows taskbar'),'dock-replace-taskbar',disabled)}</div>`+
-    `<p>${t('Dock 运行时完全隐藏 Windows 任务栏。关闭接管或退出后，恢复之前的任务栏行为。','Fully hides the Windows taskbar while the Dock runs. Turning replacement off or quitting restores the previous taskbar behavior.')}</p>`+
-    `<div class="setting-row"><label>${t('为 Dock 预留空间','Reserve space for the Dock')}</label>${toggle(state.dock.reserveWorkArea??false,t('为 Dock 预留空间','Reserve space for the Dock'),'dock-reserve-work-area',disabled)}</div>`+
-    `<p>${t('最大化窗口会留出 Dock 的位置；全屏应用仍可铺满屏幕。','Maximized windows leave room for the Dock. Full-screen apps can still fill the display.')}</p>`,t('显示','Display'))+
+    `<div class="setting-row"><label>${t('为 Dock 预留空间','Reserve space for the Dock')}</label>${toggle(state.dock.reserveWorkArea??false,t('为 Dock 预留空间','Reserve space for the Dock'),'dock-reserve-work-area',disabled)}</div>`,t('显示','Display'))+
     settingsGroup(`<div class="setting-row"><label>${t('启用唤出','Enable summon')}</label>${toggle(state.dock.summonEnabled,t('Dock 栏唤出','Summon Dock'),'dock-summon-enabled',disabled)}</div>`+
     summonModeRows(state.dock,disabled)+summonShortcutRow(state),t('Dock 栏唤出','Summon Dock'))+
     settingsReset('dock-reset',disabled,{currentStyle:true}):
@@ -320,6 +319,8 @@ export function syncDockControls(root,state) {
   const syncRange=(id,value,min,max,unit,inactive=disabled)=>{
     syncSettingsRange(root,id,Number(value),min,max,unit,inactive);
   };
+  const animationGroup=root.querySelector('[data-dock-animation-group]');
+  if(animationGroup)animationGroup.hidden=state.dock.animationAvailable===false;
   const animationControls=root.querySelector('[data-dock-animation-options]');
   if(animationControls)animationControls.hidden=!state.dock.animation;
   for(const [key,,fallback] of animationOptions()){

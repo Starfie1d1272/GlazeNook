@@ -496,6 +496,7 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
     std::map<std::string, const RunningApp*> runningByKey;
     std::set<std::string> claimed, pairedLaunchers;
     for (const auto& app : running) runningByKey.emplace(ProgramKey(app.executable, app.appId, pathKey), &app);
+    if (lumeVisible && !lumePath.empty()) claimed.insert(pathKey(lumePath));
     for (std::size_t i = 0; i < pinned.size(); ++i) {
         if (static_cast<int>(i) == lumeSlot) addLume();
         const auto identity = i < targets.size() ? targets[i] : ProgramIdentity{};
@@ -524,6 +525,8 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
         }
     }
     if (lumeSlot == static_cast<int>(pinned.size())) addLume();
+    for (auto& item : items)
+        if (item.kind == Kind::Lume && !lumePath.empty()) item.running = runningByKey.count(pathKey(lumePath)) != 0;
     if (showRunning) {
         std::vector<Item> extra;
         std::set<std::string> shown;
