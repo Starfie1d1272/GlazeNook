@@ -158,7 +158,7 @@ struct DockWindow::Impl {
     };
     std::vector<PreviewCard> previewCards;
     std::vector<dock::ProgramWindow> previewWindows;
-    std::size_t pendingPreview = None, previewIndex = None, previewPage = 0, previewPageSize = 1;
+    std::size_t labelIndex = None, pendingPreview = None, previewIndex = None, previewPage = 0, previewPageSize = 1;
     std::uint64_t previewPressed = 0;
     std::vector<std::string> runningOrder;
     std::unique_ptr<WidgetCanvas> previewCanvas;
@@ -613,6 +613,7 @@ struct DockWindow::Impl {
         if (desktopLayer.Covered()) {
             // Fullscreen protection: release the glass too.
             hovering = false;
+            hover = None;
             HidePreview();
             material.Detach();
             lastMaterial = {};
@@ -793,11 +794,12 @@ struct DockWindow::Impl {
         for (const auto i : order) {
             if (i == dragged) continue;
             DrawItem(i);
-            if (i == hover && dragged == None && gapSlot == None && dropCollection.empty() &&
+            if (i == hover && pressed == None && dragged == None && gapSlot == None && dropCollection.empty() &&
                 items[i].kind != dock::Kind::Separator) labelled = i;
         }
         DrawRecycleInFlight();
         if (labelled != None && previewIndex == None) DrawLabel(labelled);
+        else if (labelIndex != None) HidePreview();
         if (dragged != None) PaintGhost();
         if (!iconCanvas->Finish(iconBitmap) || !iconSurface.Present(icons, iconBitmap, &overlayOrigin)) {
             LoseLayout();
@@ -980,6 +982,7 @@ struct DockWindow::Impl {
             }
             return;
         }
+        if (!valid && hover != None && hover == labelIndex && dragged == None) return;
         HidePreview();
         if (!valid || !icons) return;
         pendingPreview = hover;
@@ -996,7 +999,7 @@ struct DockWindow::Impl {
             KillTimer(icons, PreviewTimer);
             KillTimer(icons, PreviewLeaveTimer);
         }
-        pendingPreview = previewIndex = None;
+        labelIndex = pendingPreview = previewIndex = None;
         previewSlideStart = 0;
         previewPressed = 0;
         previewLeaving = false;
@@ -1028,22 +1031,39 @@ struct DockWindow::Impl {
         previewWindows.erase(std::remove_if(previewWindows.begin(), previewWindows.end(), [](const auto& window) {
             return !IsWindow(reinterpret_cast<HWND>(window.handle));
         }), previewWindows.end());
-        if (previewWindows.empty()) return;
-        if (!preview) {
-            if (!Register(PreviewClass)) return;
-            // Accept input: WS_EX_TRANSPARENT would send preview clicks through.
-            preview = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                PreviewClass, L"Lume Dock 窗口预览", WS_POPUP, 0, 0, 1, 1, icons, nullptr, instance, this);
-            if (!preview) return;
-            if (!window_layer::Register(preview, window_layer::Kind::DockPreview, icons)) {
-                DestroyWindow(std::exchange(preview, nullptr));
-                return;
-            }
-            previewCanvas = std::make_unique<WidgetCanvas>();
-        }
+        if (previewWindows.empty()) { RequestPaint(); return; }
+        if (!EnsurePreviewWindow()) return;
         previewIndex = index;
         previewPage = 0;
         PaintPreview(true);
+    }
+    bool EnsurePreviewWindow() {
+        if (!preview) {
+            if (!Register(PreviewClass)) return false;
+            // Accept input: WS_EX_TRANSPARENT would send preview clicks through.
+            preview = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                PreviewClass, L"Lume Dock 窗口预览", WS_POPUP, 0, 0, 1, 1, icons, nullptr, instance, this);
+            if (!preview) return false;
+            if (!window_layer::Register(preview, window_layer::Kind::DockPreview, icons)) {
+                DestroyWindow(std::exchange(preview, nullptr));
+                return false;
+            }
+            previewCanvas = std::make_unique<WidgetCanvas>();
+        }
+        // Both hover modes share the same transient window. A gallery accepts
+        // clicks; a label must let them pass through to the application.
+        const auto style = GetWindowLongPtrW(preview, GWL_EXSTYLE);
+        SetWindowLongPtrW(preview, GWL_EXSTYLE, style & ~WS_EX_TRANSPARENT);
+        return true;
+    }
+    void BindHoverSurface() {
+        window_layer::Refresh();
+        window_layer::BindDockPreview(preview);
+        window_layer::SetFullscreenBypass(preview, desktopLayer.FullscreenBypass());
+    }
+    bool ShowHoverSurface() {
+        return SetWindowPos(preview, HWND_TOPMOST, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW) && IsWindowVisible(preview);
     }
     void PaintPreview(bool opening = false) {
         if (previewIndex >= items.size() || previewWindows.empty()) { HidePreview(); return; }
@@ -1137,16 +1157,12 @@ struct DockWindow::Impl {
         previewOrigin = DockPopupOrigin(space, anchorRect, look.edge, w, h);
         if (!previewSurface.Upload(previewBitmap)) { HidePreview(); return; }
         if (opening) {
-            window_layer::Refresh();
-            window_layer::BindDockPreview(preview);
-            window_layer::SetFullscreenBypass(preview, desktopLayer.FullscreenBypass());
+            BindHoverSurface();
             if (!reducedMotion) previewSlideStart = AnimationSeconds();
         }
         PresentPreviewFrame();
         if (previewIndex == None) return;
-        if (opening && (!SetWindowPos(preview, HWND_TOPMOST, 0, 0, 0, 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW) ||
-                !IsWindowVisible(preview))) {
+        if (opening && !ShowHoverSurface()) {
             HidePreview();
             return;
         }
@@ -1364,8 +1380,27 @@ struct DockWindow::Impl {
         }
         x = std::clamp(x, 0.f, std::max(0.f, (Vertical() ? SurfaceDepth : overlayWidth) - width));
         y = std::clamp(y, 0.f, std::max(0.f, (Vertical() ? overlayWidth : SurfaceDepth) - height));
-        iconCanvas->Rounded({x, y, width, height}, 8, 0x1c1c1e, .72f);
-        iconCanvas->Text(text, {x, y, width, height}, 12, 0xffffff, .95f, false, WidgetTextAlign::Center);
+        if (desktopLayer.Covered()) return;
+        if (!preview || labelIndex != i) {
+            if (!EnsurePreviewWindow()) return;
+            const auto style = GetWindowLongPtrW(preview, GWL_EXSTYLE);
+            SetWindowLongPtrW(preview, GWL_EXSTYLE, style | WS_EX_TRANSPARENT);
+            if (!previewCanvas->Begin(width, height, dpi)) return;
+            previewCanvas->Rounded({0, 0, width, height}, 8, 0x1c1c1e, .72f);
+            previewCanvas->Text(text, {0, 0, width, height}, 12, 0xffffff, .95f, false, WidgetTextAlign::Center);
+            if (!previewCanvas->Finish(previewBitmap) || !previewSurface.Upload(previewBitmap)) return;
+            labelIndex = i;
+            BindHoverSurface();
+            if (labelIndex == None) return;
+            const auto rect = ScreenRect({x, y, width, height});
+            if (!previewSurface.Compose(preview, {rect.left, rect.top},
+                    {static_cast<LONG>(previewBitmap.width), static_cast<LONG>(previewBitmap.height)}) ||
+                !ShowHoverSurface()) HidePreview();
+        } else if (IsWindowVisible(preview)) {
+            const auto rect = ScreenRect({x, y, width, height});
+            if (!SetWindowPos(preview, nullptr, rect.left, rect.top, 0, 0,
+                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER)) HidePreview();
+        }
     }
     // Animated hit test in icon-layer coordinates.
     std::size_t HitAt(float x, float y) {
@@ -1741,7 +1776,11 @@ struct DockWindow::Impl {
         }
         if (hwnd == self->preview) {
             switch (message) {
+            case WM_NCHITTEST:
+                if (self->labelIndex != None) return HTTRANSPARENT;
+                break;
             case WM_CANCELMODE:
+                self->hover = None;
                 self->HidePreview();
                 return 0;
             case WM_MOUSEMOVE: {
