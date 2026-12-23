@@ -74,6 +74,18 @@ node --test tests/
 自动启动、自动更新、通知签名包、最小化动画或视频壁纸运行时。此构建保留原版项目及第三方署名。
 归档上游 Inno Setup 脚本仅供对照，不是 GlazeNook 的构建入口。
 
+### 从 Lume 导入已有设置（可选）
+
+先启动 GlazeNook 一次，随后从托盘退出 GlazeNook 和 Lume。在解压目录打开 PowerShell，运行：
+
+```powershell
+.\import-lume-preferences.ps1 -SourceDirectory 'D:\Lume\Data'
+```
+
+将示例路径替换为旧版实际数据目录（可查看 `HKCU\Software\Lume\DataDirectory`）。
+脚本仅导入支持的同机组件设置，没有覆盖已有 GlazeNook 文件；包含无法确认的旧路径时，
+跳过相应配置并提示。账户、缓存、壁纸库、任务栏恢复记录和自动更新记录不导入。
+
 ## 5. 重新生成音乐特效包（可选）
 
 `native-rebuild/ui/music-visualizers/vendor/`、`ui/music-effects/reference/` 等目录里的 `.js`
