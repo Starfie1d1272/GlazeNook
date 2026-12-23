@@ -24,8 +24,20 @@ foreach ($bits in $bitsList) {
     $machine = if ($bits -eq '32') { 'x86' } else { 'x64' }
     $testing = if ($IncludeVerification) { 'ON' } else { 'OFF' }
     $targets = if ($IncludeVerification) { 'LumeMinimizeHost lume-minimize-animation-runtime-test' } else { 'LumeMinimizeHost' }
-    $command = '""{0}" {1} >nul && set "VSLANG=1033" && cmake -S "{2}" -B "{3}" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DBUILD_TESTING={4} && cmake --build "{3}" --target {5} --parallel 2"' -f $vcvars,$machine,$source,$build,$testing,$targets
-    & $env:COMSPEC /d /s /c $command *> $buildLog
+    # Invoke a batch file so PowerShell 7 does not reinterpret cmd.exe's
+    # nested quoting when Visual Studio is installed under Program Files.
+    $env:LUME_MINIMIZE_VCVARS = $vcvars
+    $env:LUME_MINIMIZE_SOURCE = $source
+    $env:LUME_MINIMIZE_BUILD = $build
+    $batch = Join-Path $output "minimize-host-build-$bits.cmd"
+    @"
+@echo off
+call "%LUME_MINIMIZE_VCVARS%" $machine >nul || exit /b 1
+set "VSLANG=1033"
+cmake -S "%LUME_MINIMIZE_SOURCE%" -B "%LUME_MINIMIZE_BUILD%" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DBUILD_TESTING=$testing || exit /b 1
+cmake --build "%LUME_MINIMIZE_BUILD%" --target $targets --parallel 2
+"@ | Set-Content -LiteralPath $batch -Encoding ascii
+    & $batch *> $buildLog
     if ($LASTEXITCODE -ne 0) {
         Get-Content -LiteralPath $buildLog -Tail 50
         throw "Minimize animation $bits-bit build failed. Full log: $buildLog"
