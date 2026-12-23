@@ -611,7 +611,7 @@ struct DockSession::Impl {
             {"reflectionRatio", prefs.reflectionRatio}, {"reflectionTransparency", prefs.reflectionTransparency},
             {"systemTray", dock::SystemTrayAvailable && prefs.controlCenter},
             {"showNotificationArea", prefs.showNotificationArea},
-            {"replaceTaskbar",prefs.replaceTaskbar}, {"summonEnabled",prefs.summonEnabled}, {"summonShortcutCode",prefs.summonShortcutCode},
+            {"replaceTaskbar",prefs.replaceTaskbar}, {"reserveWorkArea",prefs.reserveWorkArea}, {"summonEnabled",prefs.summonEnabled}, {"summonShortcutCode",prefs.summonShortcutCode},
             {"summonMode",dock::SummonModeName(prefs.summonMode)},
             {"summonHotkeyRegistered",summonHotkeyRegistered},
             {"launchpadScale",prefs.launchpadScale},{"launchpadIconScale",prefs.launchpadIconScale},
@@ -821,6 +821,7 @@ struct DockSession::Impl {
         projected = std::move(desired);
         if (moved) ResetSummonEdge();
         auto look = Look(prefs);
+        look.reserveWorkArea = prefs.reserveWorkArea && !options.verification;
         for (std::size_t slot = 0; slot < projected.size(); ++slot) {
             look.monitor = projected[slot];
             if (!docks[slot]->Show(items, look)) {
@@ -2133,6 +2134,8 @@ struct DockSession::Impl {
             case PageCommand::DockNotificationAreaOff: next.showNotificationArea = false; break;
             case PageCommand::DockReplaceTaskbarOn: next.replaceTaskbar = true; break;
             case PageCommand::DockReplaceTaskbarOff: next.replaceTaskbar = false; break;
+            case PageCommand::DockReserveWorkAreaOn: next.reserveWorkArea = true; break;
+            case PageCommand::DockReserveWorkAreaOff: next.reserveWorkArea = false; break;
             case PageCommand::DockSummonEnable: next.summonEnabled = true; break;
             case PageCommand::DockSummonDisable: next.summonEnabled = false; break;
             case PageCommand::DockSummonShortcutMode: next.summonMode = dock::SummonMode::Shortcut; break;

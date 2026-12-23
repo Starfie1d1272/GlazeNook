@@ -2,6 +2,7 @@
 // that is never switched to. Preferences stay in memory; no app is launched.
 #include "apps/shell/dock_session.h"
 #include "platform/windows/dock/dock_summon_edge.h"
+#include "platform/windows/dock/dock_appbar.h"
 #include "platform/windows/dock/dock_window.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/dock/launchpad_window.h"
@@ -384,6 +385,13 @@ void SummonEdgeScenario() {
           !DockSummonEdge::InRevealZone({-500, 750}, bottomBar, secondary.bounds, Edge::Bottom) &&
           !DockSummonEdge::InRevealZone({10, 899}, bottomBar, secondary.bounds, Edge::Bottom),
           "the return zone spans the Dock-to-edge corridor without keeping the Dock up on another screen");
+    using lume::platform::windows::DockAppBarAnchor;
+    const RECT reportedWork{-1390, -160, -40, 750};
+    const RECT bottomReservation{-1390, 750, -40, 860};
+    const RECT expectedBottom{-1390, -160, -40, 860};
+    const auto dockAnchor = DockAppBarAnchor(reportedWork, bottomReservation, Edge::Bottom);
+    Check(EqualRect(&expectedBottom, &dockAnchor),
+          "a bottom AppBar replaces its reported inset but preserves other edges");
     const DisplayMonitor clearPrimary{primary.device, primary.bounds, primary.bounds, true};
     const DisplayMonitor clearSecondary{secondary.device, secondary.bounds, secondary.bounds, false};
     const std::vector<DisplayMonitor> clearMonitors{clearPrimary, clearSecondary};

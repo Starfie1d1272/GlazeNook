@@ -29,6 +29,7 @@ struct DockAppearance {
     int iconSpacing = dock::DefaultIconSpacing;
     std::optional<DisplayMonitor> monitor;
     bool animation = false;
+    bool reserveWorkArea = false;
 };
 struct DockSystemTrayStatus {
     std::wstring time;

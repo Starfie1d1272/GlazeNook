@@ -41,12 +41,12 @@ export function validDockState(message) {
   const keys=['version','type','enabled','running','material','reflection','systemTray',
     'iconScale','position','bottomOffset','iconSpacing','pinned','added',
     'materialStatus','loadStatus','error','result','saved'];
-  const optional=['screen','screenCount','screenNames','reflectionRatio','reflectionTransparency','showRunning','runningPreview','animation','animateRestore','animateLaunch','animateClose','animationDuration','showStartMenu','launchpadEnabled','edge','showNotificationArea','replaceTaskbar','summonEnabled','summonMode','summonShortcutCode','summonHotkeyRegistered','visibleItems','layersVisible','missingIcons','iconCachePaths','launchpadScale','launchpadIconScale','launchpadMaximized','launchpadRemoved','positionMode','positionOffset'];
+  const optional=['screen','screenCount','screenNames','reflectionRatio','reflectionTransparency','showRunning','runningPreview','animation','animateRestore','animateLaunch','animateClose','animationDuration','showStartMenu','launchpadEnabled','edge','showNotificationArea','replaceTaskbar','reserveWorkArea','summonEnabled','summonMode','summonShortcutCode','summonHotkeyRegistered','visibleItems','layersVisible','missingIcons','iconCachePaths','launchpadScale','launchpadIconScale','launchpadMaximized','launchpadRemoved','positionMode','positionOffset'];
   return !!message&&typeof message==='object'&&!Array.isArray(message)&&
     keys.every(key=>Object.hasOwn(message,key))&&Object.keys(message).every(key=>keys.includes(key)||optional.includes(key))&&
     message.version===1&&message.type==='dock-state'&&
     ['enabled','running','saved','reflection','systemTray'].every(key=>typeof message[key]==='boolean')&&
-    ['showNotificationArea','replaceTaskbar'].every(key=>!Object.hasOwn(message,key)||typeof message[key]==='boolean')&&
+    ['showNotificationArea','replaceTaskbar','reserveWorkArea'].every(key=>!Object.hasOwn(message,key)||typeof message[key]==='boolean')&&
     (message.screen===undefined||inRange(message.screen,0,64))&&
     (message.screenCount===undefined||inRange(message.screenCount,0,64))&&
     (!Object.hasOwn(message,'screenNames')||validScreenNames(message.screenNames,message.screenCount))&&
@@ -262,7 +262,9 @@ export function dockPage(state,tab='dock') {
     (systemTrayAvailable?`<div class="setting-row"><label>${t('控制中心','Control center')}</label>${toggle(state.dock.systemTray,t('控制中心','Control center'),'dock-system-tray',disabled)}</div>`:'')+
     `<div class="setting-row"><label>${t('系统托盘','System tray')}</label>${toggle(state.dock.showNotificationArea??true,t('系统托盘','System tray'),'dock-show-notification-area',disabled)}</div>`+
     `<div class="setting-row"><label>${t('接管系统任务栏','Replace Windows taskbar')}</label>${toggle(state.dock.replaceTaskbar??false,t('接管系统任务栏','Replace Windows taskbar'),'dock-replace-taskbar',disabled)}</div>`+
-    `<p>${t('Dock 运行时完全隐藏 Windows 任务栏。关闭接管或退出后，恢复之前的任务栏行为。','Fully hides the Windows taskbar while the Dock runs. Turning replacement off or quitting restores the previous taskbar behavior.')}</p>`,t('显示','Display'))+
+    `<p>${t('Dock 运行时完全隐藏 Windows 任务栏。关闭接管或退出后，恢复之前的任务栏行为。','Fully hides the Windows taskbar while the Dock runs. Turning replacement off or quitting restores the previous taskbar behavior.')}</p>`+
+    `<div class="setting-row"><label>${t('为 Dock 预留空间','Reserve space for the Dock')}</label>${toggle(state.dock.reserveWorkArea??false,t('为 Dock 预留空间','Reserve space for the Dock'),'dock-reserve-work-area',disabled)}</div>`+
+    `<p>${t('最大化窗口会留出 Dock 的位置；全屏应用仍可铺满屏幕。','Maximized windows leave room for the Dock. Full-screen apps can still fill the display.')}</p>`,t('显示','Display'))+
     settingsGroup(`<div class="setting-row"><label>${t('启用唤出','Enable summon')}</label>${toggle(state.dock.summonEnabled,t('Dock 栏唤出','Summon Dock'),'dock-summon-enabled',disabled)}</div>`+
     summonModeRows(state.dock,disabled)+summonShortcutRow(state),t('Dock 栏唤出','Summon Dock'))+
     settingsReset('dock-reset',disabled,{currentStyle:true}):
@@ -364,10 +366,12 @@ export function syncDockControls(root,state) {
     button.classList.toggle('checked',shown);
     button.setAttribute('aria-checked',String(shown));syncSettingsControlBusy(button,disabled);
   });
-  root.querySelectorAll('[data-action="dock-replace-taskbar"]').forEach(button=>{
-    button.classList.toggle('checked',!!state.dock.replaceTaskbar);
-    button.setAttribute('aria-checked',String(!!state.dock.replaceTaskbar));syncSettingsControlBusy(button,disabled);
-  });
+  for(const [action,value] of [['dock-replace-taskbar',state.dock.replaceTaskbar],['dock-reserve-work-area',state.dock.reserveWorkArea]]) {
+    root.querySelectorAll(`[data-action="${action}"]`).forEach(button=>{
+      button.classList.toggle('checked',!!value);
+      button.setAttribute('aria-checked',String(!!value));syncSettingsControlBusy(button,disabled);
+    });
+  }
   const reset=root.querySelector('[data-action="dock-reset"]');if(reset)syncSettingsControlBusy(reset,disabled);
   root.querySelectorAll('[data-action="dock-summon-enabled"]').forEach(button=>{
     button.classList.toggle('checked',state.dock.summonEnabled);
