@@ -493,17 +493,20 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
     const auto addLume = [&] {
         if (lumeVisible) items.push_back({Kind::Lume, std::string(lumePath), "Lume", false, static_cast<std::size_t>(lumeSlot)});
     };
-    std::set<std::string> runningKeys, claimed;
-    for (const auto& app : running) runningKeys.insert(ProgramKey(app.executable, app.appId, pathKey));
+    std::map<std::string, const RunningApp*> runningByKey;
+    std::set<std::string> claimed, pairedLaunchers;
+    for (const auto& app : running) runningByKey.emplace(ProgramKey(app.executable, app.appId, pathKey), &app);
     for (std::size_t i = 0; i < pinned.size(); ++i) {
         if (static_cast<int>(i) == lumeSlot) addLume();
         const auto identity = i < targets.size() ? targets[i] : ProgramIdentity{};
         const auto target = ProgramKey(identity.path.empty() ? pinned[i] : identity.path, identity.appId, pathKey);
-        const bool live = !target.empty() && runningKeys.count(target) != 0;
+        const auto app = runningByKey.find(target);
+        const bool live = !target.empty() && app != runningByKey.end();
         if (live) claimed.insert(target);
         items.push_back({Kind::Pinned, pinned[i], EntryName(pinned[i]), live, i});
         items.back().target = identity.path;
         items.back().appId = identity.appId;
+        if (live && !identity.appId.empty()) items.back().iconPath = app->second->iconPath;
     }
     // Match launchers to their UI process for activation and the running dot.
     // This match does not remove the app from the separate running section.
@@ -513,8 +516,8 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
         for (const auto& app : running) {
             if (!app.appId.empty()) continue;
             const auto key = pathKey(app.executable);
-            if (key.empty() || claimed.count(key) || !InstallSubfolder(target, key)) continue;
-            claimed.insert(key);
+            if (key.empty() || claimed.count(key) || pairedLaunchers.count(key) || !InstallSubfolder(target, key)) continue;
+            pairedLaunchers.insert(key);
             item.running = true;
             item.runningProgram = app.executable;
             break;
@@ -526,7 +529,7 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
         std::set<std::string> shown;
         for (const auto& app : running) {
             const auto key = ProgramKey(app.executable, app.appId, pathKey);
-            if (key.empty() || (!app.appId.empty() && claimed.count(key)) || !shown.insert(key).second) continue;
+            if (key.empty() || claimed.count(key) || !shown.insert(key).second) continue;
             if (app.asWindows) continue;  // its window thumbnails stand for it
             extra.push_back({Kind::Running, app.executable, app.name.empty() ? EntryName(app.executable) : app.name, true});
             extra.back().appId = app.appId;

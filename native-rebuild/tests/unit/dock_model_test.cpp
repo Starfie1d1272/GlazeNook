@@ -143,20 +143,21 @@ int main() {
     const std::vector<ProgramIdentity> targets{{"C:\\Program Files\\Chrome\\chrome.exe"}, {"C:\\Apps\\music.exe"}};
     const auto dockItems = DockItems(pinned, targets,
         {{"c:\\program files\\chrome\\CHROME.EXE", "Chrome"}, {"C:\\Apps\\editor.exe", "Editor"}, {"C:\\Apps\\editor.exe", "Editor"}}, key);
-    Check(dockItems.size() == 7, "launchpad, Lume, 2 pinned, separator, 2 running");
+    Check(dockItems.size() == 6, "launchpad, Lume, 2 pinned, separator, 1 running");
     Check(dockItems[0].kind == Kind::Launchpad && dockItems[1].kind == Kind::Lume, "fixed first two items");
     Check(dockItems[2].kind == Kind::Pinned && dockItems[2].running && dockItems[2].name == "Chrome", "shortcut target matches running program");
     Check(dockItems[3].kind == Kind::Pinned && !dockItems[3].running, "idle pinned program has no dot");
-    Check(dockItems[4].kind == Kind::Separator && dockItems[5].kind == Kind::Running && dockItems[5].name == "Chrome" &&
-          dockItems[6].kind == Kind::Running && dockItems[6].name == "Editor" && dockItems[6].running,
-          "pinned apps also appear on the right, with duplicate windows grouped once");
+    Check(dockItems[4].kind == Kind::Separator && dockItems[5].kind == Kind::Running &&
+          dockItems[5].name == "Editor" && dockItems[5].running,
+          "exactly matched pins stay on the left, with duplicate windows grouped once");
     Check(DockItems({}, {}, {}, key).size() == 2, "no separator without running extras");
     {   // Two installed PWAs share the browser process, but neither is its window.
         const std::string browser = R"(C:\Apps\Edge\msedge.exe)";
         const std::string proxy = R"(C:\Apps\Edge\msedge_proxy.exe)";
         const std::string link = R"(C:\Start\Zashboard.lnk)";
+        const std::string icon = R"(C:\Apps\Edge\Zashboard.ico)";
         const std::vector<RunningApp> running{{browser, "Edge", false, 11, {11}, "edge"},
-            {browser, "Zashboard", false, 12, {12}, "edge.zashboard"},
+            {browser, "Zashboard", false, 12, {12}, "edge.zashboard", icon},
             {browser, "Other", false, 13, {13}, "edge.other"}};
         Preferences prefs;
         prefs.pinned = {link, browser};
@@ -164,7 +165,7 @@ int main() {
         prefs.animation = true;
         const auto entries = DockItemsFor(prefs, {{proxy, "edge.zashboard"}, {browser}}, running, key);
         Check(entries.size() == 6 && entries[1].path == link && entries[1].running &&
-              entries[1].animationWindows == std::vector<std::uint64_t>{12} && !entries[2].running &&
+              entries[1].animationWindows == std::vector<std::uint64_t>{12} && entries[1].iconPath == icon && !entries[2].running &&
               entries[4].appId == "edge" && entries[5].appId == "edge.other" &&
               MotionKey(entries[4]) != MotionKey(entries[5]),
               "a pin follows the exact AppUserModelID across a launcher proxy and never claims sibling windows");
@@ -306,15 +307,14 @@ int main() {
             {launcherUi, "WeGame UI", false, 12}, {"C:\\Apps\\editor.exe", "Editor"},
             {"C:\\Apps\\editor.exe", "Editor duplicate"}, {targets[1].path, "Music", true}};
         const auto before = DockItemsFor(visibility, resolved, active, key, executable, true);
-        Check(before.size() == 10 && before[5].kind == Kind::Separator &&
-              before[6].name == "Chrome" && before[7].name == "WeGame UI" &&
-              before[8].name == "Editor" && before[9].path == executable,
+        Check(before.size() == 9 && before[5].kind == Kind::Separator &&
+              before[6].name == "WeGame UI" && before[7].name == "Editor" && before[8].path == executable,
               "enabled running section preserves first-seen app order and the open manager");
         visibility.runningPreview = true;
         const auto previews = DockItemsFor(visibility, resolved, active, key, executable, true);
-        Check(previews.size() == before.size() && previews[7].window == 12 && !before[7].window &&
-              previews[3].running && !previews[3].window && MotionKey(previews[7]) == MotionKey(before[7]) &&
-              Movable(previews[7]), "preview style keeps pinned icons, app grouping and drag identity");
+        Check(previews.size() == before.size() && previews[6].window == 12 && !before[6].window &&
+              previews[3].running && !previews[3].window && MotionKey(previews[6]) == MotionKey(before[6]) &&
+              Movable(previews[6]), "preview style keeps pinned icons, app grouping and drag identity");
         const auto savedPins = visibility.pinned;
         visibility.showRunning = false;
         const auto hidden = DockItemsFor(visibility, resolved, active, key, executable, true);

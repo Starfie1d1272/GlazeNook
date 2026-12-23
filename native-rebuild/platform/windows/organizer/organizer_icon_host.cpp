@@ -2,6 +2,7 @@
 #include "platform/windows/organizer/dock_shell_menu.h"
 #include "platform/windows/organizer/shell_open.h"
 #include "platform/windows/windows_settings.h"
+#include "platform/windows/shell_location.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -137,6 +138,7 @@ bool InternetShortcutIcon(IWICImagingFactory* factory,Message& message) {
 }
 bool ExtractImage(IWICImagingFactory* factory,Message& message) {
     using namespace lume::platform::windows;
+    if (IsAppsFolderItem(message.path)) return ShellImage(factory, message.path, message);
     if (_wcsicmp(message.path, WindowsSettingsImage().c_str()) == 0) {
         const auto app = std::wstring(L"shell:AppsFolder\\") + WindowsSettingsAppId;
         if (ShellImage(factory, app.c_str(), message)) return true;

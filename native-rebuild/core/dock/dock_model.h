@@ -143,6 +143,7 @@ struct RunningApp {
     std::uint64_t frontWindow = 0;
     std::vector<std::uint64_t> windows;
     std::string appId, iconPath;
+    bool nativePackage = false; // Windows process identity matches this window and its executable is in the package.
 };
 // A program window shown at the end of the Dock as a live thumbnail: every
 // window of a program that is not pinned, and minimized windows of pinned ones.
