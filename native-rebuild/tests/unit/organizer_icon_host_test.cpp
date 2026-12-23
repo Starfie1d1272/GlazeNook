@@ -18,12 +18,28 @@ using namespace lume::platform::windows;
 std::wstring expectedOpenPath;
 std::wstring expectedWorkingDirectory;
 bool shellOpenSucceeds=true;
+bool compareResolvedDirectory=false;
+bool MatchesOpenPath(const wchar_t* actual) {
+    if(!actual)return false;
+    if(!compareResolvedDirectory)return actual==expectedOpenPath;
+    const std::filesystem::path path(actual);
+    // IShellLink may canonicalize the target (case, short paths, junctions).
+    // A link dispatched unchanged is not an acceptable equivalent target.
+    std::error_code error;
+    return std::filesystem::is_directory(path,error)&&!error&&
+        std::filesystem::equivalent(path,expectedOpenPath,error)&&!error;
+}
 BOOL WINAPI VerifyShellOpen(SHELLEXECUTEINFOW* request) {
     APTTYPE type{};APTTYPEQUALIFIER qualifier{};
     if(FAILED(CoGetApartmentType(&type,&qualifier))||(type!=APTTYPE_STA&&type!=APTTYPE_MAINSTA))return FALSE;
-    if(!request||request->cbSize!=sizeof(*request)||request->lpFile!=expectedOpenPath||
+    if(!request||request->cbSize!=sizeof(*request)||!request->lpVerb||
        std::wstring(request->lpVerb)!=L"open"||!(request->fMask&SEE_MASK_NOASYNC)||request->nShow!=SW_SHOWNORMAL)return FALSE;
-    if((request->lpDirectory?std::wstring(request->lpDirectory):L"")!=expectedWorkingDirectory)return FALSE;
+    const std::wstring directory=request->lpDirectory?request->lpDirectory:L"";
+    if(!MatchesOpenPath(request->lpFile)||directory!=expectedWorkingDirectory){
+        std::wcerr<<L"Shell open expected ["<<expectedOpenPath<<L"] in ["<<expectedWorkingDirectory
+                  <<L"]; received ["<<(request->lpFile?request->lpFile:L"")<<L"] in ["<<directory<<L"]\n";
+        return FALSE;
+    }
     return shellOpenSucceeds?TRUE:FALSE;
 }
 void Check(bool value,const char* message){
@@ -372,7 +388,7 @@ int main(int argc,char** argv) {
             Check(!OpenShellTarget(path,VerifyShellOpen),"Shell open failures are not reported successful");
             Check(CoGetApartmentType(&type,&qualifier)==CO_E_NOTINITIALIZED,"helper releases apartment after failed open");
         }
-        expectedOpenPath=folderTarget;shellOpenSucceeds=true;
+        expectedOpenPath=folderTarget;shellOpenSucceeds=true;compareResolvedDirectory=true;
         Check(OpenShellTarget(folderShortcut.c_str(),VerifyShellOpen),
             "folder shortcut is resolved to its directory before Shell execution");
         APTTYPE type{};APTTYPEQUALIFIER qualifier{};
@@ -380,6 +396,7 @@ int main(int argc,char** argv) {
         shellOpenSucceeds=false;
         Check(!OpenShellTarget(folderShortcut.c_str(),VerifyShellOpen),"folder shortcut reports a Shell open failure");
         Check(CoGetApartmentType(&type,&qualifier)==CO_E_NOTINITIALIZED,"folder shortcut releases apartment after failure");
+        compareResolvedDirectory=false;
         Check(!OpenShellTarget(L"",VerifyShellOpen),"empty Shell target rejected");
         shellOpenSucceeds=true;expectedWorkingDirectory=folderFixture.directory.wstring();
         for(const auto& path:{application,applicationShortcut}){
