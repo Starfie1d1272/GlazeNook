@@ -15,7 +15,9 @@ $zip = Join-Path $OutputDirectory "GlazeNook-Windows-x64-$($commit.Substring(0,1
 if ((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $zip)) { throw 'Use a clean output directory.' }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 foreach ($product in @('GlazeNook.exe','LumeIconHost.exe','LumeGlass.dll','LumeGlass.NOTICE',
-    'WebView2Loader.dll','WebView2-LICENSE.txt','WebView2-NOTICE.txt','ui','taskbar-runtime')) {
+    'WebView2Loader.dll','WebView2-LICENSE.txt','WebView2-NOTICE.txt','ui','taskbar-runtime',
+    'LumeMinimizeHost64.exe','LumeMinimizeHost32.exe','LumeMinimizeHook64.dll','LumeMinimizeHook32.dll',
+    'LumeMinimize.NOTICE.md','LumeMinimize.SOURCES.md')) {
     Copy-Item -LiteralPath (Join-Path $build $product) -Destination $stage -Recurse
 }
 foreach ($asset in @('fonts/GeosansLight.ttf','fonts/Ruthligos.ttf','fonts/Anurati.otf',
@@ -51,9 +53,9 @@ apps and run import-lume-preferences.ps1 with -SourceDirectory <Lume data folder
 It preserves existing GlazeNook preference files.
 When trying a newer folder, the app keeps using its registered data directory.
 Keep the old data directory; do not delete it along with an older build.
-This preview supports local image wallpaper and the Windows system media controls.
-Sign-in, app updates, automatic startup, video wallpaper, and minimize animations
-are not included.
+This preview supports local image wallpaper, Windows system media controls,
+and Dock Genie animations. Sign-in, app updates, automatic startup, and video
+wallpaper are not included.
 "@ | Set-Content -LiteralPath (Join-Path $stage 'START-HERE.txt') -Encoding utf8
 
 if (!$Archive) { return }
