@@ -190,10 +190,8 @@ bool Controller::MaintainHiding() {
         const auto effective = Effective();
         ok = effective.enabled ? ApplyHiding(effective) : RestoreHiding();
     }
-    if (ok) {
-        if (previousError != Error::None) error_ = previousError;
-        running_ = wasRunning;
-    }
+    if (previousError != Error::None) error_ = previousError;
+    if (ok) running_ = wasRunning;
     return ok;
 }
 void Controller::RepairOrphans() {
