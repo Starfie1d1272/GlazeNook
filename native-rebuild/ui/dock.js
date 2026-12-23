@@ -77,7 +77,7 @@ export function validDockState(message) {
     (message.iconCachePaths===undefined||inRange(message.iconCachePaths,0,256)) &&
     ['inactive','native-ready','native-starting','transparent-fallback'].includes(message.materialStatus)&&
     ['fresh','loaded','recovered','failed'].includes(message.loadStatus)&&
-    ['','screen','runtime','save','rollback','launchpad','collection-popup','limit'].includes(message.error)&&['snapshot','applied'].includes(message.result)&&
+    ['','screen','runtime','animation','save','rollback','launchpad','collection-popup','limit'].includes(message.error)&&['snapshot','applied'].includes(message.result)&&
     (!message.saved||(message.result==='applied'&&message.error===''&&message.loadStatus==='loaded'));
 }
 
@@ -186,6 +186,7 @@ export function dockStatus(state) {
   if(state.dockStatus==='unavailable')return t('桌面宿主未连接，Dock 设置未保存','Desktop host disconnected. Dock settings were not saved.');
   if(state.dockStatus==='error')return {
     screen:t('所选屏幕未连接，请重新选择','The selected screen is disconnected. Choose another screen.'),
+    animation:t('神灯动画未能启用','Genie animation could not be enabled.'),
     runtime:t('Dock 启动失败，请检查安装文件','Could not start the Dock. Check the installation files.'),
     save:t('Dock 设置保存失败，请重试','Could not save Dock settings. Please try again.'),
     rollback:t('Dock 恢复失败，请重新启用','Could not restore the Dock. Enable it again.'),

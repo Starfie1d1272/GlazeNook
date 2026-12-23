@@ -191,7 +191,9 @@ struct DockSession::Impl {
         return scope;
     }()};
     const bool animationAvailable = animation.Available();
-    bool AnimationEnabled() const { return animationAvailable && prefs.animation; }
+    bool motionRunning = false, animationApplyFailed = false;
+    bool AnimationRequested() const { return animationAvailable && prefs.animation; }
+    bool AnimationEnabled() const { return AnimationRequested() && motionRunning; }
     Notify notify;
     std::function<void()> openManager, openSettings;
     std::function<bool()> managerVisible;
@@ -610,7 +612,7 @@ struct DockSession::Impl {
             {"missingIcons",missingIcons}, {"iconCachePaths",icons.CachedPaths()},
             {"material", prefs.transparent ? "none" : prefs.acrylic ? "acrylic" : prefs.frosted ? "frosted-glass" : "liquid-glass"},
             {"reflection", prefs.reflection}, {"showRunning", prefs.showRunning}, {"runningPreview", prefs.runningPreview},
-            {"animationAvailable",animationAvailable},{"animation",AnimationEnabled()},{"animateRestore",prefs.animateRestore},{"animateLaunch",prefs.animateLaunch},
+            {"animationAvailable",animationAvailable},{"animation",AnimationRequested()},{"animateRestore",prefs.animateRestore},{"animateLaunch",prefs.animateLaunch},
             {"animateClose",prefs.animateClose},{"animationDuration",prefs.animationDuration}, {"iconScale", prefs.iconScale},
             {"reflectionRatio", prefs.reflectionRatio}, {"reflectionTransparency", prefs.reflectionTransparency},
             {"systemTray", dock::SystemTrayAvailable && prefs.controlCenter},
@@ -723,7 +725,7 @@ struct DockSession::Impl {
         targets.clear();
         for (const auto& path : prefs.pinned) targets.push_back(dock_sources::ShortcutIdentity(path));
         collectionTargets.clear();
-        if (!AnimationEnabled()) return;
+        if (!AnimationRequested()) return;
         for (const auto& id : prefs.dockCollections) {
             const auto* group = dock::FindCollection(prefs, id);
             if (!group) continue;
@@ -1183,14 +1185,18 @@ struct DockSession::Impl {
         if (self && message == WM_TIMER && (w == SettleTimer || w == PollTimer)) {
             if (w == SettleTimer) KillTimer(hwnd, SettleTimer);
             if (self->gameIdle && !self->summoned) return 0;
-            self->Refresh();
+            if (self->motionRunning && !self->motionStart.valid() && !self->animation.Snapshot().running) {
+                self->motionRunning = false;
+                self->LogMotionFailure();
+                self->Refresh(true);
+            } else self->Refresh();
             if(self->ready&&!self->icons.RetryMissing())OutputDebugStringW(L"Lume Dock icon recovery rejected\n");
             return 0;
         }
         return DefWindowProcW(hwnd, message, w, l);
     }
-    bool Runtime(const dock::Preferences& value, bool restoring = false) {
-        FinishMotionStart();
+    bool Runtime(const dock::Preferences& value, bool restoring = false, bool requireAnimation = false) {
+        if (requireAnimation || restoring || !value.enabled) FinishMotionStart();
         if (!value.enabled) {
             ready = layoutReady = false;
             launchpad.Stop();
@@ -1198,7 +1204,9 @@ struct DockSession::Impl {
             StopDocks();
             DestroyHelper(true);
             items.clear();
-            return animation.Stop();
+            const bool stoppedAnimation = animation.Stop();
+            motionRunning = false;
+            return stoppedAnimation;
         }
         if (!CreateHelper()) {
             diag::Log("dock", "helper creation failed, win32=" + std::to_string(GetLastError()));
@@ -1223,7 +1231,16 @@ struct DockSession::Impl {
             BeginMotionStart();
             return true;
         }
-        return animation.Configure(MotionSettings(value));
+        // An optional animation failure must not undo a working Dock layout.
+        // Only the animation preference itself is applied transactionally.
+        if (!requireAnimation && !restoring) return true;
+        const auto motion = MotionSettings(value);
+        const bool wasRunning = motionRunning;
+        const bool ok = animation.Configure(motion);
+        motionRunning = ok && motion.enabled;
+        if (!ok) { LogMotionFailure(); animationApplyFailed = requireAnimation; }
+        if (wasRunning != motionRunning && !Refresh(true)) return false;
+        return ok || !requireAnimation;
     }
     minimize_animation::Preferences MotionSettings(const dock::Preferences& value) const {
         minimize_animation::Preferences motion;
@@ -1240,7 +1257,7 @@ struct DockSession::Impl {
     // window creation and icon delivery on the UI thread independent of it.
     // Only the worker touches animation until its future has been collected.
     void BeginMotionStart() {
-        if (!Running() || !AnimationEnabled() || gameIdle || stopped || !helper || motionStart.valid()) return;
+        if (!Running() || !AnimationRequested() || gameIdle || stopped || !helper || motionStart.valid()) return;
         ++motionAttempts;
         try {
             motionStart = std::async(std::launch::async, [this, motion = MotionSettings(prefs)] {
@@ -1255,8 +1272,13 @@ struct DockSession::Impl {
     bool FinishMotionStart() {
         if (helper) KillTimer(helper, MotionTimer);
         if (!motionStart.valid()) return true;
-        try { return motionStart.get(); }
-        catch (...) { diag::Log("dock", "animation startup exception"); return false; }
+        try { motionRunning = motionStart.get(); if (!motionRunning) LogMotionFailure(); return motionRunning; }
+        catch (...) { motionRunning = false; diag::Log("dock", "animation startup exception"); return false; }
+    }
+    void LogMotionFailure() const {
+        const auto state = animation.Snapshot();
+        diag::Log("dock", std::string("animation unavailable: ") + MinimizeAnimationErrorName(state.error) +
+                  " win32=" + std::to_string(state.systemError) + " attempt=" + std::to_string(motionAttempts));
     }
     void PollMotion() {
         if (applying || stopped || !helper) return;
@@ -1266,10 +1288,10 @@ struct DockSession::Impl {
             return;
         }
         if (motionStart.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) return;
-        if (FinishMotionStart()) return;
+        const bool ok = FinishMotionStart();
+        Refresh(true);
+        if (ok) return;
         const auto state = animation.Snapshot();
-        diag::Log("dock", std::string("animation unavailable: ") + MinimizeAnimationErrorName(state.error) +
-                  " win32=" + std::to_string(state.systemError) + " attempt=" + std::to_string(motionAttempts));
         if (motionAttempts < 3 && state.error != MinimizeAnimationError::UnsupportedArchitecture &&
             state.error != MinimizeAnimationError::MissingHost && state.error != MinimizeAnimationError::InvalidSettings)
             SetTimer(helper, MotionTimer, motionAttempts == 1 ? 3000 : 10000, nullptr);
@@ -1301,8 +1323,13 @@ struct DockSession::Impl {
             Refresh(true);
         }
         if (dock::IsEdgeSummon(prefs.summonMode)) UpdateSummonTriggers(true);
-        if (!idle && AnimationEnabled()) { motionAttempts = 0; BeginMotionStart(); }
-        else animation.Configure(MotionSettings(prefs));
+        if (!idle && AnimationRequested()) { motionAttempts = 0; BeginMotionStart(); }
+        else {
+            const auto motion = MotionSettings(prefs);
+            const bool ok = animation.Configure(motion);
+            motionRunning = ok && motion.enabled;
+            if (!ok) LogMotionFailure();
+        }
     }
     void CancelRestore() {
         if (!restoreTimer) return;
@@ -1360,7 +1387,11 @@ struct DockSession::Impl {
         }
         prefs = next;
         ResolveTargets();
-        const bool ok = Runtime(next);
+        const bool motionChanged = MotionSettings(previous) != MotionSettings(next) &&
+            previous.enabled == next.enabled;
+        animationApplyFailed = false;
+        const bool ok = Runtime(next, next.enabled && !previous.enabled, motionChanged);
+        const bool motionFailed = animationApplyFailed;
         if (!ok || !Save(prefs)) {
             prefs = previous;
             ResolveTargets();
@@ -1371,7 +1402,7 @@ struct DockSession::Impl {
                 if (previous.enabled) ScheduleRestore();
             }
             UpdateSummonTriggers(true);
-            error = rollback ? (ok ? "save" : "runtime") : "rollback";
+            error = rollback ? (ok ? "save" : motionFailed ? "animation" : "runtime") : "rollback";
             applying = false;
             return false;
         }
