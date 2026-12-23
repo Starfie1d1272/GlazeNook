@@ -70,12 +70,16 @@ if(NOT LUME_MINIMIZE_STANDALONE)
   set(LUME_MINIMIZE_COMPANION_HOOK "${CMAKE_BINARY_DIR}/LumeMinimizeHook${LUME_MINIMIZE_COMPANION}.dll")
   set(LUME_MINIMIZE_NOTICE "${CMAKE_BINARY_DIR}/LumeMinimize.NOTICE.md")
   set(LUME_MINIMIZE_SOURCES "${CMAKE_BINARY_DIR}/LumeMinimize.SOURCES.md")
+  set(LUME_MINIMIZE_TOOL_ARGS -CMakeExecutable "${CMAKE_COMMAND}")
+  if(CMAKE_GENERATOR MATCHES "^Ninja" AND CMAKE_MAKE_PROGRAM)
+    list(APPEND LUME_MINIMIZE_TOOL_ARGS -NinjaExecutable "${CMAKE_MAKE_PROGRAM}")
+  endif()
   add_custom_command(
     OUTPUT "${LUME_MINIMIZE_COMPANION_HOST}" "${LUME_MINIMIZE_COMPANION_HOOK}"
            "${LUME_MINIMIZE_NOTICE}" "${LUME_MINIMIZE_SOURCES}"
     COMMAND "${LUME_MINIMIZE_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -File
       "${CMAKE_CURRENT_SOURCE_DIR}/build-minimize-hosts.ps1"
-      -OutputDirectory "${CMAKE_BINARY_DIR}" -Architecture "${LUME_MINIMIZE_COMPANION}"
+      -OutputDirectory "${CMAKE_BINARY_DIR}" -Architecture "${LUME_MINIMIZE_COMPANION}" ${LUME_MINIMIZE_TOOL_ARGS}
     DEPENDS build-minimize-hosts.ps1 CMakeLists.txt
       minimize_animation_hook.cpp minimize_animation_hook.def minimize_animation_host.cpp
       minimize_animation_ipc.h dock_genie_renderer.cpp dock_genie_renderer.h dock_genie_packet.h
