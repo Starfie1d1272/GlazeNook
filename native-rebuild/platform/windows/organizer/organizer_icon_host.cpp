@@ -54,16 +54,19 @@ bool CopyPixels(IWICImagingFactory* factory,IWICBitmapSource* source,Message& me
     if(!visible)return false;
     message.width=width;message.height=height;return true;
 }
-bool ShellImage(IWICImagingFactory* factory,const wchar_t* path,Message& message) {
+bool ShellImage(IWICImagingFactory* factory,const wchar_t* path,Message& message,bool thumbnail=false) {
 #ifdef LUME_ICON_TEST_FIXTURE
     // Exercise the native resource/target fallbacks without changing Shell
     // registrations or the user's shortcuts.
     if(std::wstring_view(path).find(L"shell-unavailable")!=std::wstring_view::npos)return false;
 #endif
     Com<IShellItemImageFactory> image;Com<IWICBitmap> source;Bitmap bitmap;
-    const auto attributes=GetFileAttributesW(path);
-    const bool folder=attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_DIRECTORY);
-    const auto flags=folder?SIIGBF_RESIZETOFIT:SIIGBF_ICONONLY;
+    auto flags=SIIGBF_THUMBNAILONLY;
+    if(!thumbnail){
+        const auto attributes=GetFileAttributesW(path);
+        const bool folder=attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_DIRECTORY);
+        flags=folder?SIIGBF_RESIZETOFIT:SIIGBF_ICONONLY;
+    }
     // Match the original organizer: the shell item owns custom shortcut icon
     // indexes and folder artwork. SHGFI_ICON bakes in a shortcut arrow and
     // returns the system large-icon metric, which is too small for 44 DIP.
@@ -97,6 +100,21 @@ bool ResourceIcon(IWICImagingFactory* factory,const wchar_t* path,int index,Mess
 bool HasExtension(const wchar_t* path,const wchar_t* extension) {
     const auto* dot=wcsrchr(path,L'.');
     return dot&&_wcsicmp(dot,extension)==0;
+}
+bool LocalMedia(const wchar_t* path) {
+    // Avoid hydrating cloud placeholders or calling thumbnail providers for
+    // shortcuts, folders, non-media files, or mapped network drives.
+    if(path[1]!=L':'||(path[2]!=L'\\'&&path[2]!=L'/'))return false;
+    constexpr const wchar_t* extensions[]{L".jpg",L".jpeg",L".png",L".webp",L".gif",L".bmp",L".tif",L".tiff",
+        L".heic",L".heif",L".avif",L".mp4",L".m4v",L".mov",L".mkv",L".avi",L".wmv",L".webm",L".mpeg",L".mpg"};
+    if(std::none_of(std::begin(extensions),std::end(extensions),
+        [path](const auto* extension){return HasExtension(path,extension);}))return false;
+    const wchar_t root[]{path[0],L':',L'\\',L'\0'};
+    const auto drive=GetDriveTypeW(root);
+    if(drive!=DRIVE_FIXED&&drive!=DRIVE_REMOVABLE&&drive!=DRIVE_CDROM&&drive!=DRIVE_RAMDISK)return false;
+    const auto attributes=GetFileAttributesW(path);
+    return attributes!=INVALID_FILE_ATTRIBUTES&&!(attributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_OFFLINE|
+        FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS|FILE_ATTRIBUTE_RECALL_ON_OPEN));
 }
 bool NativeAppIcon(const wchar_t* path) {
     return HasExtension(path,L".exe")||HasExtension(path,L".ico");
@@ -178,7 +196,10 @@ void NormalizeArtwork(IWICImagingFactory* factory,Message& message) {
 bool Extract(Message& message) {
     Com<IWICImagingFactory> factory;
     if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,
-            IID_PPV_ARGS(factory.Put())))||!ExtractImage(factory.value,message))return false;
+            IID_PPV_ARGS(factory.Put()))))return false;
+    if(message.operation==Operation::ExtractMediaThumbnail&&LocalMedia(message.path)&&
+       ShellImage(factory.value,message.path,message,true))return true;
+    if(!ExtractImage(factory.value,message))return false;
     NormalizeArtwork(factory.value,message);
     return true;
 }
@@ -419,7 +440,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int) {
         if(status==WAIT_OBJECT_0)break;
         if(status!=WAIT_OBJECT_0+1){result=5;break;}
         if(message->magic!=Magic||message->version!=Version||
-           message->operation!=Operation::Extract||message->pathLength<3||
+           (message->operation!=Operation::Extract&&message->operation!=Operation::ExtractMediaThumbnail)||message->pathLength<3||
            message->pathLength>=MaxPath||message->path[message->pathLength]!=L'\0'||
            !message->requestedSide||message->requestedSide>MaxSide||
            wcslen(message->path)!=message->pathLength){result=6;break;}

@@ -286,6 +286,30 @@ void VerifyShortcutPixels(const std::wstring& target,const std::wstring& fixture
     }
     Check(folder&&!folder->pixels.empty(),"folders still use their Shell image");
 }
+void VerifyMediaArtwork(const std::filesystem::path& directory,const std::atomic_bool& cancelled) {
+    const auto photo=directory/L"organizer media.BMP",broken=directory/L"not an image.BMP";
+    {
+        // Opaque image with content distinguishable from a file-type icon.
+        constexpr unsigned width=96,height=48,bytes=width*height*3;
+        std::ofstream out(photo,std::ios::binary);
+        Word(out,0x4d42);Dword(out,54+bytes);Dword(out,0);Dword(out,54);
+        Dword(out,40);Dword(out,width);Dword(out,height);Word(out,1);Word(out,24);
+        Dword(out,BI_RGB);Dword(out,bytes);
+        for(unsigned field=0;field<4;++field)Dword(out,0);
+        for(unsigned i=0;i<width*height;++i){out.put(0);out.put(0);out.put(static_cast<char>(255));}
+        Check(out.good(),"write thumbnail fixture");
+    }
+    {std::ofstream out(broken);out<<"invalid image";Check(out.good(),"write unsupported image fixture");}
+    OrganizerIconExtractor extractor;
+    const auto thumbnail=extractor.Read(photo.wstring(),cancelled,64,OrganizerImagePurpose::MediaThumbnail);
+    Check(thumbnail&&std::count(thumbnail->pixels.begin(),thumbnail->pixels.end(),0xffff0000u)>
+          static_cast<std::ptrdiff_t>(thumbnail->pixels.size()/3),"organizer shows media pixels, not the file icon");
+    const auto icon=extractor.Read(photo.wstring(),cancelled);
+    Check(icon&&icon->pixels!=thumbnail->pixels,"a later ordinary request on the same host still returns its file icon");
+    const auto fallback=extractor.Read(broken.wstring(),cancelled,64,OrganizerImagePurpose::MediaThumbnail);
+    const auto expected=extractor.Read(broken.wstring(),cancelled);
+    Check(fallback&&expected&&fallback->pixels==expected->pixels,"failed thumbnail uses the original icon path");
+}
 int ProbeIcons(const std::filesystem::path& output) {
     int count=0;auto** args=CommandLineToArgvW(GetCommandLineW(),&count);
     if(!args)return 2;
@@ -376,6 +400,7 @@ int main(int argc,char** argv) {
     std::atomic_bool cancelled{false};
     Check(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)),"COM for isolated shortcut fixture");
     VerifyShortcutPixels(actual,fixture,cancelled);
+    VerifyMediaArtwork(folderFixture.directory,cancelled);
     VerifyShellContextMenuSupport(folderFixture.directory,fixture);
     CoUninitialize();
     Check(OrganizerIconExtractor::ActiveHosts()==0,"disabled extraction has no child");

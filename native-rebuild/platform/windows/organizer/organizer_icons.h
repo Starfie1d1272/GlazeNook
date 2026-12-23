@@ -13,6 +13,7 @@ inline constexpr std::size_t MaxIconPaths = 256;
 // At 1200x720 DIP the organizer has at most 52 columns and 30 intersecting
 // rows of 22-DIP icons at 50%, zero spacing, and with names hidden.
 inline constexpr std::size_t MaxOrganizerViewportIconPaths = 52 * 32;
+enum class OrganizerImagePurpose { Icon, MediaThumbnail };
 unsigned OrganizerIconPixelsForDpi(unsigned dpi);
 std::shared_ptr<const WidgetBitmap> ReadOrganizerIcon(const std::wstring&,const std::atomic_bool& cancelled,unsigned pixelSize=64);
 // Independent feature resource. Paint only reads immutable pixels; Shell
@@ -24,7 +25,10 @@ public:
     using Notify=std::function<void()>;
     // Recent mode retains other tabs' completed icons in a bounded LRU cache.
     // Default mode keeps only wanted paths, as used by the Dock.
-    explicit OrganizerIconCache(Loader={},bool keepRecent=false,std::size_t maxWanted=MaxIconPaths);
+    // A cache has a fixed purpose, so path-only keys cannot mix Dock icons
+    // with the organizer's media thumbnails.
+    explicit OrganizerIconCache(Loader={},bool keepRecent=false,std::size_t maxWanted=MaxIconPaths,
+        OrganizerImagePurpose=OrganizerImagePurpose::Icon);
     ~OrganizerIconCache();
     OrganizerIconCache(const OrganizerIconCache&)=delete;
     OrganizerIconCache& operator=(const OrganizerIconCache&)=delete;

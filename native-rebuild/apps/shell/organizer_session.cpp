@@ -1612,7 +1612,7 @@ struct OrganizerSession::Impl {
         HWND editor=nullptr;UINT editorKind=0;WNDPROC editorProcedure=nullptr;HFONT font=nullptr;
         unsigned editorDpi=0;UINT editorCaretInterval=0;COLORREF editorMatte=0;
         bool editorPaintPending=false,editorPainting=false,editorCaretVisible=true;
-        OrganizerIconCache icons{OrganizerIconCache::Loader{},true,MaxOrganizerViewportIconPaths};
+        OrganizerIconCache icons{{},true,MaxOrganizerViewportIconPaths,OrganizerImagePurpose::MediaThumbnail};
         bool missingIcons=false,iconRetryArmed=false;unsigned iconRetryChecks=0;
         std::atomic_bool iconUpdatePosted{false};NativeWidgetWindow window;
     };

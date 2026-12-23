@@ -33,8 +33,8 @@ struct OrganizerIconCache::Impl {
         ULONGLONG retryAfter=0;
         std::uint64_t used=0;
     };
-    Impl(Loader loader,bool keepRecent,std::size_t maxWanted)
-        : loader(std::move(loader)),keepRecent(keepRecent),maxWanted(maxWanted){}
+    Impl(Loader loader,bool keepRecent,std::size_t maxWanted,OrganizerImagePurpose purpose)
+        : loader(std::move(loader)),keepRecent(keepRecent),maxWanted(maxWanted),purpose(purpose){}
     ~Impl(){Stop();}
     // Called under mutex. Active paths never lose their pixels to another tab.
     void Trim(){
@@ -122,7 +122,14 @@ struct OrganizerIconCache::Impl {
                 ++attempts[path];
             }
             std::shared_ptr<const WidgetBitmap> pixels;
-            try{pixels=loader?loader(path,cancelled,pixelSize):extractor.Read(path,cancelled,pixelSize);}catch(...){}
+            try{
+                pixels=loader?loader(path,cancelled,pixelSize):extractor.Read(path,cancelled,pixelSize,purpose);
+                // A thumbnail provider may hang or terminate the helper. In
+                // that case retry the original icon path in a fresh process.
+                if(!pixels&&!loader&&!cancelled&&purpose==OrganizerImagePurpose::MediaThumbnail&&
+                   !extractor.ProcessId())
+                    pixels=extractor.Read(path,cancelled,pixelSize);
+            }catch(...){}
             // Keep the bound even for an injected or faulty decoder.
             if(pixels&&(!pixels->width||!pixels->height||pixels->width>256||pixels->height>256||
                 pixels->pixels.size()!=static_cast<std::size_t>(pixels->width)*pixels->height))pixels.reset();
@@ -179,7 +186,7 @@ struct OrganizerIconCache::Impl {
         std::lock_guard<std::mutex> lock(mutex);
         const auto it=cache.find(path);return it==cache.end()?nullptr:it->second.pixels;
     }
-    Loader loader;const bool keepRecent;const std::size_t maxWanted;Notify notify;std::thread worker;
+    Loader loader;const bool keepRecent;const std::size_t maxWanted;const OrganizerImagePurpose purpose;Notify notify;std::thread worker;
     mutable std::mutex mutex;bool accepting=false;
     std::atomic_bool cancelled{false};
     std::set<std::wstring> wanted;
@@ -189,8 +196,8 @@ struct OrganizerIconCache::Impl {
     unsigned requestedSize=64,loadingSize=0;
     std::uint64_t useSerial=0;
 };
-OrganizerIconCache::OrganizerIconCache(Loader loader,bool keepRecent,std::size_t maxWanted)
-    :impl_(std::make_unique<Impl>(std::move(loader),keepRecent,maxWanted)){}
+OrganizerIconCache::OrganizerIconCache(Loader loader,bool keepRecent,std::size_t maxWanted,OrganizerImagePurpose purpose)
+    :impl_(std::make_unique<Impl>(std::move(loader),keepRecent,maxWanted,purpose)){}
 OrganizerIconCache::~OrganizerIconCache()=default;
 bool OrganizerIconCache::SetPaths(const std::vector<std::wstring>& paths,Notify notify,unsigned pixelSize){return impl_->SetPaths(paths,std::move(notify),pixelSize);}
 bool OrganizerIconCache::RetryMissing(){return impl_->RetryMissing();}
