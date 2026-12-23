@@ -31,7 +31,6 @@ struct IslandCountdownSettings {
 };
 struct DynamicIslandSessionOptions {
     std::string preferencesPath;
-    bool remoteMessagesEnabled = false;
     // UI-thread ports. The host validates media identity and queues playback work.
     std::function<void(const std::wstring&)> notify;
     std::function<void(dynamic_island::Action, const dynamic_island::Media&)> control;

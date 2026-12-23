@@ -1,0 +1,33 @@
+name: Windows x64 build
+
+on:
+  push:
+    paths:
+      - 'native-rebuild/**'
+      - '.github/workflows/windows-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: native-rebuild
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build the desktop entry points
+        shell: cmd
+        run: |
+          @echo off
+          chcp 65001 >nul
+          for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -version "[17.0,18.0)" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS_PATH=%%I"
+          if not defined VS_PATH exit /b 1
+          call "%VS_PATH%\VC\Auxiliary\Build\vcvars64.bat" 10.0.26100.0 || exit /b 1
+          cmake --preset windows-release || exit /b 1
+          cmake --build --preset windows-release --target LumeShell LumeLauncher || exit /b 1
