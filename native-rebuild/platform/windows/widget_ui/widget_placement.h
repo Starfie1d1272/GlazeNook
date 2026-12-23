@@ -36,11 +36,12 @@ inline std::vector<window::PhysicalRect> Occupied(HWND own,HMONITOR monitor) {
     },reinterpret_cast<LPARAM>(&data));
     return data.rects;
 }
-// Where a widget shown for the first time goes: top-right of the work area,
-// clear of the other Lume desktop windows. Margin and gap are in DIP.
-inline POINT FirstPosition(HWND own,HMONITOR monitor,const RECT& work,SIZE size,unsigned dpi,int marginDip=32,int gapDip=16) {
+// Where a widget shown for the first time goes: top-left, then down before
+// moving right, clear of the other Lume desktop windows. Margin and gap are in DIP.
+inline POINT FirstPosition(HWND own,HMONITOR monitor,const RECT& work,SIZE size,unsigned dpi,int marginDip=32,int gapDip=16,
+                           window::SlotOrder order=window::SlotOrder::LeftToRight) {
     const auto rect=window::FreeSlot(ToRect(work),size.cx,size.cy,MulDiv(marginDip,static_cast<int>(dpi),96),
-                                     MulDiv(gapDip,static_cast<int>(dpi),96),Occupied(own,monitor));
+                                     MulDiv(gapDip,static_cast<int>(dpi),96),Occupied(own,monitor),order);
     return {rect.x,rect.y};
 }
 }

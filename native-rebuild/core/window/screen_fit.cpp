@@ -31,14 +31,18 @@ PhysicalRect FitInside(PhysicalRect bounds, const PhysicalRect& work, int minWid
 }
 
 PhysicalRect FreeSlot(const PhysicalRect& work, int width, int height, int margin, int gap,
-                      const std::vector<PhysicalRect>& occupied) {
+                      const std::vector<PhysicalRect>& occupied, SlotOrder order) {
     const int right = work.x + work.width - margin, bottom = work.y + work.height - margin;
     const int top = work.y + margin;
-    // Columns from the right edge, then just left of each occupied rectangle;
-    // in each column, the top margin or just below an occupied rectangle.
-    std::vector<int> columns{right - width};
-    for (const auto& r : occupied) columns.push_back(r.x - gap - width);
-    std::sort(columns.begin(), columns.end(), std::greater<>());
+    // Start at the selected edge, then consider positions beside occupied
+    // rectangles. The sort establishes column priority; rows remain top-first.
+    std::vector<int> columns{order == SlotOrder::LeftToRight ? work.x + margin : right - width};
+    for (const auto& r : occupied)
+        columns.push_back(order == SlotOrder::LeftToRight ? r.x + r.width + gap : r.x - gap - width);
+    if (order == SlotOrder::LeftToRight)
+        std::sort(columns.begin(), columns.end());
+    else
+        std::sort(columns.begin(), columns.end(), std::greater<>());
     std::vector<int> rows{top};
     for (const auto& r : occupied) rows.push_back(r.y + r.height + gap);
     std::sort(rows.begin(), rows.end());
@@ -53,7 +57,8 @@ PhysicalRect FreeSlot(const PhysicalRect& work, int width, int height, int margi
         }
     }
     const int step = std::max(1, gap * 2), count = static_cast<int>(occupied.size());
-    return FitInside({right - width - step * count, top + step * count, width, height}, work, width, height);
+    const int x = order == SlotOrder::LeftToRight ? work.x + margin + step * count : right - width - step * count;
+    return FitInside({x, top + step * count, width, height}, work, width, height);
 }
 
 }  // namespace lume::window

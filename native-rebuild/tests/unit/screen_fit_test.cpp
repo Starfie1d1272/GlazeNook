@@ -90,6 +90,15 @@ void TestFreeSlotAndFitInside() {
     Expect(first.x == 670 && first.y == 30, "first widget goes to the top-right");
     const auto second = lume::window::FreeSlot(work, 300, 150, 30, 10, {first});
     Expect(second.x == 670 && second.y == 190, "second widget goes below the first");
+    const lume::window::PhysicalRect shortWork{0, 0, 1000, 400};
+    const auto firstLeft = lume::window::FreeSlot(shortWork, 300, 150, 30, 10, {}, lume::window::SlotOrder::LeftToRight);
+    Expect(firstLeft.x == 30 && firstLeft.y == 30, "new widgets start at the top-left");
+    const auto secondLeft = lume::window::FreeSlot(shortWork, 300, 150, 30, 10, {firstLeft}, lume::window::SlotOrder::LeftToRight);
+    Expect(secondLeft.x == 30 && secondLeft.y == 190, "new widgets fill downward before moving right");
+    const auto thirdLeft = lume::window::FreeSlot(shortWork, 300, 150, 30, 10, {firstLeft, secondLeft}, lume::window::SlotOrder::LeftToRight);
+    Expect(thirdLeft.x == 340 && thirdLeft.y == 30, "new widgets move to the next column after filling downward");
+    const auto organizerFirst = lume::window::FreeSlot(work, 300, 150, 30, 10, {}, lume::window::SlotOrder::RightToLeft);
+    Expect(organizerFirst.x == first.x && organizerFirst.y == first.y, "organizer right-first placement remains unchanged");
     const auto big = lume::window::FitInside({900, 500, 1200, 720}, work, 320, 152);
     Expect(big.x == 0 && big.y == 0 && big.width == 1000 && big.height == 600, "oversized windows shrink to the work area");
     const auto tiny = lume::window::FitInside({0, 0, 400, 400}, {0, 0, 200, 200}, 320, 152);

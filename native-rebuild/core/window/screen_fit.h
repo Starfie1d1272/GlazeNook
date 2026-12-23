@@ -18,11 +18,13 @@ int FitLength(int length, double scale, int minimum) noexcept;
 // Shrinks a size to the work area, keeping it no smaller than the minimum.
 PhysicalRect FitInside(PhysicalRect bounds, const PhysicalRect& work, int minWidth, int minHeight) noexcept;
 
-// First place for a new desktop widget of the given size: the top-right of
-// the work area, then below or left of the occupied rectangles, so widgets
-// opened for the first time do not land on top of each other. Falls back to
-// a cascade from the top-right when the work area is full.
+enum class SlotOrder { LeftToRight, RightToLeft };
+
+// First place for a new desktop widget of the given size. Candidates are
+// checked from the top downward in each column, avoiding occupied rectangles.
+// LeftToRight is for widgets; RightToLeft preserves the organizer's layout.
 PhysicalRect FreeSlot(const PhysicalRect& work, int width, int height, int margin, int gap,
-                      const std::vector<PhysicalRect>& occupied);
+                      const std::vector<PhysicalRect>& occupied,
+                      SlotOrder order = SlotOrder::RightToLeft);
 
 }  // namespace lume::window
