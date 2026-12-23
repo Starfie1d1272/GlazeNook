@@ -22,6 +22,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Select the preview fixtures
+        id: fixtures
+        shell: pwsh
+        run: |
+          $changed = git diff-tree --no-commit-id --name-only -r HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $selected = $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -or
+            @($changed | Where-Object { $_ -match '^native-rebuild/tests/unit/(organizer_icon_host|window_layer_policy)_test\.cpp$' }).Count -gt 0
+          "selected=$($selected.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
       - name: Install pinned CMake and Ninja
         shell: pwsh
         run: |
@@ -45,6 +55,8 @@ jobs:
           "GLAZENOOK_NINJA=$ninja\ninja.exe" >> $env:GITHUB_ENV
       - name: Build the desktop entry points
         shell: pwsh
+        env:
+          RUN_PREVIEW_FIXTURES: ${{ steps.fixtures.outputs.selected }}
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -58,7 +70,7 @@ jobs:
           "%GLAZENOOK_CMAKE%" --preset windows-release "-DCMAKE_MAKE_PROGRAM:FILEPATH=%GLAZENOOK_NINJA%" || exit /b 1
           "%GLAZENOOK_CMAKE%" --build --preset windows-release --target LumeShell LumeLauncher || exit /b 1
           '@ | Set-Content $build -Encoding ascii
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+          if ($env:RUN_PREVIEW_FIXTURES -eq 'true') {
             @'
           "%GLAZENOOK_CMAKE%" --build --preset windows-release --target lume-organizer-icon-host-test lume-window-layer-policy-test || exit /b 1
           '@ | Add-Content $build -Encoding ascii
@@ -66,7 +78,7 @@ jobs:
           & $build
           exit $LASTEXITCODE
       - name: Check the organizer and Dock preview fixtures
-        if: github.event_name == 'workflow_dispatch'
+        if: steps.fixtures.outputs.selected == 'true'
         shell: pwsh
         run: |
           $ctest = Join-Path (Split-Path $env:GLAZENOOK_CMAKE) 'ctest.exe'
