@@ -49,6 +49,7 @@ namespace {
 std::atomic_bool openingNotificationArea = false;
 constexpr UINT IconsUpdated = WM_APP + 0x7b1, RecycleDropped = WM_APP + 0x7b5, SummonedDockDismissed = WM_APP + 0x7b6;
 constexpr UINT EdgeSummonRequested = WM_APP + 0x7b7;
+constexpr UINT DockLayoutLost = WM_APP + 0x7bb;
 constexpr UINT_PTR SettleTimer = 0x7b2, PollTimer = 0x7b3, PrepareTimer = 0x7b4;
 constexpr UINT_PTR EdgeSummonTimer = 0x7b8, EdgeLeaveTimer = 0x7ba;
 constexpr UINT_PTR MotionTimer = 0x7b9;
@@ -297,7 +298,8 @@ struct DockSession::Impl {
                 // Running entries represent windows; only explicit pins are
                 // real references the user can drag to the Recycle Bin.
                 return item.kind == dock::Kind::Pinned && QueueRecycle(slot, {item.path}, bin.path);
-            }};
+            },
+            [this] { if (helper) PostMessageW(helper, DockLayoutLost, 0, 0); }};
     }
     std::vector<DisplayMonitor> ReadScreens() const {
         return options.monitors ? options.monitors() : ConnectedDisplayMonitors();
@@ -1108,6 +1110,16 @@ struct DockSession::Impl {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
         }
         if (self && message == WM_HOTKEY && w == SummonHotkeyId) { self->BeginShortcutSummon(); return 0; }
+        if (self && message == DockLayoutLost) {
+            // A queued failure from an already recovered or removed Dock is
+            // stale. Only a currently unavailable surface withdraws takeover.
+            if (self->ready && std::any_of(self->docks.begin(), self->docks.begin() + self->projected.size(),
+                    [](const auto& dock) { return !dock->Visible(); })) {
+                self->error = "runtime";
+                self->FinishLayout(false);
+            }
+            return 0;
+        }
         if (self && message == EdgeSummonRequested) { self->BeginEdgeSummon(false); return 0; }
         if (self && message == WM_TIMER && w == EdgeSummonTimer) { self->BeginEdgeSummon(true); return 0; }
         if (self && message == WM_TIMER && w == EdgeLeaveTimer) { self->CheckEdgeLeave(); return 0; }

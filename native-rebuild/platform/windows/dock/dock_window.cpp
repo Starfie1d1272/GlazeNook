@@ -596,9 +596,10 @@ struct DockWindow::Impl {
         if (!Position(true) || !Paint()) { LoseLayout(); return; }
         RestackVisible();
     }
-    void LoseLayout() {
-        visible = false;
+    void LoseLayout(bool report = true) {
+        const bool wasVisible = std::exchange(visible, false);
         appBar.Reset();
+        if (report && wasVisible && ports.layoutLost) ports.layoutLost();
     }
     void RestackVisible() {
         if (!icons || !bar || !visible) return;
@@ -1653,7 +1654,7 @@ struct DockWindow::Impl {
         return ports.drop && ports.drop(paths, slot);
     }
     void Stop() {
-        LoseLayout();
+        LoseLayout(false);
         paintPending=workAreaPending=newExplorer=false;
         desktopLayer.Stop();
         dragged = pressed = hover = gapSlot = None;
