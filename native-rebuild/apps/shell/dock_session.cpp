@@ -15,6 +15,7 @@
 #include "platform/windows/organizer/organizer_drop_target.h"
 #include "platform/windows/organizer/organizer_text.h"
 #include "platform/windows/widget_ui/LumeWidgetMenu.h"
+#include "platform/windows/widget_ui/window_layer_policy.h"
 #include "vendor/nlohmann/json.hpp"
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -196,7 +197,7 @@ struct DockSession::Impl {
     std::string lumePath;
     std::string collectionId;
     std::string popupId;
-    bool stopped = false, applying = false, ready = false, gameIdle = false;
+    bool stopped = false, applying = false, ready = false, gameIdle = false, dockEdgeProtected = false;
     struct PendingMenu {
         UINT_PTR token;
         HWND owner;
@@ -499,10 +500,6 @@ struct DockSession::Impl {
             if (!files.Exists(path)) continue;
             if (files.ReadBounded(path, dock::MaxPreferencesBytes, text) && dock::Decode(text, prefs, pathKey)) {
                 load = path == options.preferencesPath ? "loaded" : "recovered";
-                if (prefs.summonMode == dock::SummonMode::Edge) {
-                    prefs.summonMode = dock::SummonMode::Shortcut;
-                    Save(prefs);
-                }
                 return;
             }
             load = "failed";
@@ -813,9 +810,14 @@ struct DockSession::Impl {
         if (inventoryChanged && !applying && notify) notify(State(), false);
         return true;
     }
+    bool FullscreenEdgeOptIn() const { return prefs.summonMode == dock::SummonMode::EdgeFullscreen; }
     bool WantsEdgeSummon() const {
-        return ready && helper && !stopped && !gameIdle && !summonCapturing && prefs.enabled && prefs.summonEnabled &&
-            prefs.summonMode == dock::SummonMode::Edge;
+        return ready && helper && !stopped && !dockEdgeProtected && (!gameIdle || FullscreenEdgeOptIn()) &&
+            !summonCapturing && prefs.enabled && prefs.summonEnabled && dock::IsEdgeSummon(prefs.summonMode);
+    }
+    bool AtSummonEdge(POINT cursor, std::size_t slot) const {
+        return slot < projected.size() && (DockSummonEdge::AtEdge(cursor, projected[slot], prefs.edge) ||
+            (FullscreenEdgeOptIn() && DockSummonEdge::AtEdge(cursor, projected[slot], prefs.edge, true)));
     }
     bool EnsureSummonMouseHook() {
         if (!summonMouseHook)
@@ -834,7 +836,8 @@ struct DockSession::Impl {
         CancelEdgeSummon();
         if (!WantsEdgeSummon()) return;
         POINT cursor{};
-        summonEdge.Reset(GetCursorPos(&cursor) ? std::optional<POINT>{cursor} : std::nullopt, projected, prefs.edge);
+        summonEdge.Reset(GetCursorPos(&cursor) ? std::optional<POINT>{cursor} : std::nullopt,
+                         projected, prefs.edge, FullscreenEdgeOptIn());
     }
     void UpdateSummonTriggers(bool resetEdge = false) {
         if (summonHotkeyRegistered && helper) UnregisterHotKey(helper, SummonHotkeyId);
@@ -890,8 +893,7 @@ struct DockSession::Impl {
         if (!dwellElapsed && edgeSummonAt) return;
         const auto slot = *pendingEdgeSummon;
         POINT cursor{};
-        if (!WantsEdgeSummon() || slot >= projected.size() ||
-            !GetCursorPos(&cursor) || !DockSummonEdge::AtEdge(cursor, projected[slot], prefs.edge) ||
+        if (!WantsEdgeSummon() || !GetCursorPos(&cursor) || !AtSummonEdge(cursor, slot) ||
             !CurrentDesktopAcceptsInput() || ExplorerTaskbarAt(cursor) ||
             (summoned && docks[summonedSlot]->IsTemporarilySummoned())) {
             CancelEdgeSummon();
@@ -900,14 +902,26 @@ struct DockSession::Impl {
         for (const auto button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2}) {
             if (GetAsyncKeyState(button) < 0) { CancelEdgeSummon(); return; }
         }
-        if (!dwellElapsed && DockSummonEdge::Occupied(projected[slot], prefs.edge)) {
+        // Re-read the foreground outside the low-level hook, including after
+        // dwell. A queued request may have started in a different application.
+        const auto front = window_layer::ReadContext();
+        const auto& display = projected[slot];
+        const bool fullscreen = std::any_of(front.fullscreen.begin(), front.fullscreen.end(),
+            [&](const RECT& bounds) { return window_layer::Intersects(bounds, display.bounds); });
+        if (front.exclusive || (front.foreignForeground && options.configuredGame && options.configuredGame(front.foreground)) ||
+            (fullscreen && !FullscreenEdgeOptIn()) ||
+            (!fullscreen && (!DockSummonEdge::AtEdge(cursor, display, prefs.edge) || gameIdle))) {
+            CancelEdgeSummon();
+            return;
+        }
+        if (!dwellElapsed && (fullscreen || DockSummonEdge::Occupied(display, prefs.edge))) {
             edgeSummonAt = GetTickCount64() + EdgeSummonDwellMs;
             if (!SetTimer(helper, EdgeSummonTimer, EdgeSummonDwellMs, nullptr)) CancelEdgeSummon();
             return;
         }
         CancelEdgeSummon();
         summoned = false;
-        RaiseDock(slot, false);
+        RaiseDock(slot, fullscreen);
     }
     bool HitSummonedDock(POINT point) const {
         // The icon window includes transparent room for enlarged icons. Use
@@ -925,10 +939,9 @@ struct DockSession::Impl {
             const auto& mouse = *reinterpret_cast<const MSLLHOOKSTRUCT*>(data);
             if (message == WM_MOUSEMOVE && self->WantsEdgeSummon()) {
                 if (const auto slot = self->pendingEdgeSummon;
-                    slot && (*slot >= self->projected.size() ||
-                        !DockSummonEdge::AtEdge(mouse.pt, self->projected[*slot], self->prefs.edge)))
+                    slot && !self->AtSummonEdge(mouse.pt, *slot))
                     self->CancelEdgeSummon();
-                const auto slot = self->summonEdge.Move(mouse.pt, self->projected, self->prefs.edge);
+                const auto slot = self->summonEdge.Move(mouse.pt, self->projected, self->prefs.edge, self->FullscreenEdgeOptIn());
                 if (slot && !self->pendingEdgeSummon &&
                     (!self->summoned || !self->docks[self->summonedSlot]->IsTemporarilySummoned()) &&
                     PostMessageW(self->helper, EdgeSummonRequested, 0, 0)) self->pendingEdgeSummon = slot;
@@ -1138,15 +1151,21 @@ struct DockSession::Impl {
             state.error != MinimizeAnimationError::MissingHost && state.error != MinimizeAnimationError::InvalidSettings)
             SetTimer(helper, MotionTimer, motionAttempts == 1 ? 3000 : 10000, nullptr);
     }
-    void SetGameIdle(bool idle) {
-        if (gameIdle==idle) return;
+    void SetGameIdle(bool idle, bool protectDockEdge) {
+        const bool idleChanged = gameIdle != idle;
+        if (!idleChanged && dockEdgeProtected == protectDockEdge) return;
         gameIdle=idle;
+        dockEdgeProtected=protectDockEdge;
         if (!idle && !ready && prefs.enabled && !stopped && restoreAttempts && !restoreTimer) ScheduleRestore();
         if (!helper || !ready || stopped) return;
+        if (dock::IsEdgeSummon(prefs.summonMode) && !WantsEdgeSummon()) EndSummon();
+        if (!idleChanged) {
+            if (dock::IsEdgeSummon(prefs.summonMode)) UpdateSummonTriggers(true);
+            return;
+        }
         FinishMotionStart();
         for (std::size_t i=0;i<projected.size();++i) docks[i]->RefreshDesktopLayer();
         if (idle) {
-            if (prefs.summonMode == dock::SummonMode::Edge) EndSummon();
             KillTimer(helper,PollTimer);
             KillTimer(helper,SettleTimer);
             KillTimer(helper,PrepareTimer);
@@ -1158,7 +1177,7 @@ struct DockSession::Impl {
             SetTimer(helper,PrepareTimer,2500,nullptr);
             Refresh(true);
         }
-        if (prefs.summonMode == dock::SummonMode::Edge) UpdateSummonTriggers(true);
+        if (dock::IsEdgeSummon(prefs.summonMode)) UpdateSummonTriggers(true);
         if (!idle && prefs.animation) { motionAttempts = 0; BeginMotionStart(); }
         else animation.Configure(MotionSettings(prefs));
     }
@@ -1234,7 +1253,7 @@ struct DockSession::Impl {
         restoreAttempts = 0;
         const bool summonEdgeChanged = next.summonMode != previous.summonMode || next.edge != previous.edge ||
             next.summonEnabled != previous.summonEnabled;
-        if (summonEdgeChanged && (next.summonMode == dock::SummonMode::Edge || previous.summonMode == dock::SummonMode::Edge)) EndSummon();
+        if (summonEdgeChanged && (dock::IsEdgeSummon(next.summonMode) || dock::IsEdgeSummon(previous.summonMode))) EndSummon();
         UpdateSummonTriggers(summonEdgeChanged);
         load = "loaded";
         error.clear();
@@ -1930,7 +1949,7 @@ struct DockSession::Impl {
         }
         if (command == PageCommand::DockSummonCaptureBegin || command == PageCommand::DockSummonCaptureEnd) {
             summonCapturing = command == PageCommand::DockSummonCaptureBegin;
-            if (summonCapturing && prefs.summonMode == dock::SummonMode::Edge) EndSummon();
+            if (summonCapturing && dock::IsEdgeSummon(prefs.summonMode)) EndSummon();
             UpdateSummonTriggers(true);
             return State();
         }
@@ -2030,6 +2049,7 @@ struct DockSession::Impl {
             case PageCommand::DockSummonDisable: next.summonEnabled = false; break;
             case PageCommand::DockSummonShortcutMode: next.summonMode = dock::SummonMode::Shortcut; break;
             case PageCommand::DockSummonEdgeMode: next.summonMode = dock::SummonMode::Edge; break;
+            case PageCommand::DockSummonFullscreenEdgeMode: next.summonMode = dock::SummonMode::EdgeFullscreen; break;
             case PageCommand::DockPositionModeCenter: next.positionMode = dock::PositionCenter; break;
             case PageCommand::DockPositionModeLeft: next.positionMode = dock::PositionLeft; break;
             case PageCommand::DockPositionModeRight: next.positionMode = dock::PositionRight; break;
@@ -2073,7 +2093,7 @@ std::optional<std::wstring> DockSession::HandlePage(ui::PageCommand command) { r
 std::wstring DockSession::State() const { return impl_->State(); }
 bool DockSession::Running() const { return impl_->Running(); }
 HWND DockSession::Handle() const { return impl_->ActiveDock().Handle(); }
-void DockSession::SetGameIdle(bool idle) { impl_->SetGameIdle(idle); }
+void DockSession::SetGameIdle(bool idle, bool protectDockEdge) { impl_->SetGameIdle(idle, protectDockEdge); }
 void DockSession::Refresh() { impl_->Refresh(); }
 bool DockSession::ToggleLaunchpad() { return impl_->ToggleLaunchpad(); }
 const dock::Preferences& DockSession::Snapshot() const { return impl_->prefs; }

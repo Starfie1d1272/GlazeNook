@@ -48,8 +48,8 @@ struct Probe {
         visibleItems=state.value("visibleItems",std::size_t{0});pinnedCount=state.value("pinned",std::size_t{0});
         ++snapshots;
         if(acrylicOnly&&state.value("saved",false)&&state.value("material","")=="acrylic")acrylicSaved=true;
-        if(summonOnly&&state.value("saved",false)&&state.value("summonMode",std::string{})=="shortcut"&&
-           !state.value("summonEnabled",true))summonFinished=true;
+        if(summonOnly&&state.value("saved",false)&&state.value("summonMode",std::string{})=="edge-fullscreen"&&
+           state.value("summonEnabled",false))summonFinished=true;
         if(phase==0&&!state.value("saved",false)&&showRunning)initialDefault=true;
         if(phase==2&&!state.value("saved",false)&&!showRunning)reopenedDisabled=true;
         if(state.value("saved",false)){
@@ -87,10 +87,10 @@ struct Probe {
         if(summonOnly){
             if(app->ManagerReady()&&summonFinished){
                 const auto stored=Read(preferences);
-                Check(stored.is_object()&&!stored.value("summonEnabled",true)&&
-                    stored.value("summonMode",std::string{"shortcut"})=="shortcut"&&
+                Check(stored.is_object()&&stored.value("summonEnabled",false)&&
+                    stored.value("summonMode",std::string{})=="edge-fullscreen"&&
                     stored.value("summonShortcutCode",1)==0,
-                    "legacy edge mode is persisted as shortcut while preserving its shortcut value");
+                    "fullscreen edge mode persists without changing the shortcut");
                 phase=3;app->Exit();
             }
             return;
@@ -183,12 +183,12 @@ int main(int argc,char** argv){
         const settings=section.querySelector('[data-tab="settings"]');
         if(settings&&settings.getAttribute('aria-selected')!=='true'){settings.click();return;}
         const summon=section.querySelector('[data-action="dock-summon-enabled"]');
-        const modes=section.querySelector('[data-dock-summon-mode-row]');
-        const hint=section.querySelector('[data-dock-summon-edge-hint]');
+        const edge=section.querySelector('[data-dock-summon-mode="edge"]');
+        const fullscreen=section.querySelector('[data-dock-summon-mode="edge-fullscreen"]');
         const shortcut=section.querySelector('.dock-summon-shortcut-row');
-        if(modes||hint||!shortcut||!summon||summon.disabled||summon.getAttribute('aria-disabled')==='true')return;
-        if(!clicked&&summon.getAttribute('aria-checked')==='true'&&!shortcut.hidden){
-          clicked=true;summon.click();
+        if(!fullscreen||fullscreen.disabled||fullscreen.getAttribute('aria-disabled')==='true')return;
+        if(!clicked&&summon?.getAttribute('aria-checked')==='true'&&edge?.getAttribute('aria-pressed')==='true'&&shortcut?.hidden){
+          clicked=true;fullscreen.click();
         }
       };
       const timer=setInterval(act,40);
@@ -221,7 +221,7 @@ int main(int argc,char** argv){
         return passed?0:1;
     }
     if(probe.summonOnly){
-        Check(result==0&&probe.phase==3&&probe.summonFinished,"legacy edge mode returns to the shortcut-only summon settings");
+        Check(result==0&&probe.phase==3&&probe.summonFinished,"real WebView retains edge mode and lets the user opt into fullscreen");
         Check(!DockWindow()&&!app.ManagerHandle(),"application exit releases Dock and manager windows");
         return passed?0:1;
     }

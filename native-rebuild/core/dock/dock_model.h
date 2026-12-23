@@ -29,8 +29,10 @@ inline constexpr int MinLaunchpadIconScale=50,MaxLaunchpadIconScale=120,DefaultL
 inline constexpr unsigned DefaultSummonShortcutCode=2093; // Win+Insert
 inline constexpr int PositionCenter=0,PositionLeft=1,PositionRight=2;
 enum class Edge { Bottom, Top, Left, Right };
-enum class SummonMode { Shortcut, Edge };
+enum class SummonMode { Shortcut, Edge, EdgeFullscreen };
+constexpr bool IsEdgeSummon(SummonMode mode) { return mode == SummonMode::Edge || mode == SummonMode::EdgeFullscreen; }
 constexpr const char* SummonModeName(SummonMode mode) {
+    if (mode == SummonMode::EdgeFullscreen) return "edge-fullscreen";
     return mode == SummonMode::Edge ? "edge" : "shortcut";
 }
 constexpr bool Vertical(Edge edge) { return edge == Edge::Left || edge == Edge::Right; }

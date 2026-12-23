@@ -376,6 +376,9 @@ void SummonEdgeScenario() {
           !DockSummonEdge::AtEdge({10, 855}, primary, Edge::Bottom) &&
           !DockSummonEdge::AtEdge({10, 860}, primary, Edge::Bottom),
           "moving into the taskbar or past the narrow trigger cancels a pending dwell");
+    edge.Reset(POINT{-400, 898}, monitors, Edge::Bottom, true);
+    Check(edge.Move({-400, 899}, monitors, Edge::Bottom, true) == std::size_t{1},
+          "fullscreen opt-in can request the physical edge despite a reserved work area");
     const DisplayMonitor clearPrimary{primary.device, primary.bounds, primary.bounds, true};
     const DisplayMonitor clearSecondary{secondary.device, secondary.bounds, secondary.bounds, false};
     const std::vector<DisplayMonitor> clearMonitors{clearPrimary, clearSecondary};

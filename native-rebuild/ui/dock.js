@@ -13,7 +13,7 @@ export const dockAnimationDurationDefault=400;
 export const dockReflectionDefaults={reflectionRatio:50,reflectionTransparency:50};
 export const dockSummonShortcutDefault=2093;
 export const dockSummonModeDefault='shortcut';
-export const validDockSummonMode=mode=>mode==='shortcut'||mode==='edge';
+export const validDockSummonMode=mode=>mode==='shortcut'||mode==='edge'||mode==='edge-fullscreen';
 export const dockIconScales=Array.from({length:71},(_,index)=>50+index);
 export const dockPositions=Array.from({length:101},(_,index)=>index);
 export const dockPositionOffsets=Array.from({length:51},(_,index)=>index);
@@ -96,7 +96,15 @@ export function dockSummonShortcutFromEvent(event) {
 }
 
 const summonLabel=code=>shortcutLabel(code)||t('点击设置快捷键','Click to set shortcut');
-const usesSummonShortcut=dock=>dock.summonEnabled;
+const usesSummonShortcut=dock=>dock.summonEnabled&&(dock.summonMode??dockSummonModeDefault)==='shortcut';
+function summonModeRows(dock,disabled){
+  const mode=dock.summonMode??dockSummonModeDefault;
+  const modes=[['shortcut',t('快捷键','Shortcut')],['edge',t('屏幕边缘','Screen edge')],
+    ['edge-fullscreen',t('屏幕边缘（含全屏）','Screen edge (including full screen)')]];
+  return `<div class="setting-row dock-display-row" data-dock-summon-mode-row${dock.summonEnabled?'':' hidden'}><span id="dock-summon-mode-label">${t('唤出方式','Summon method')}</span><div class="island-appearance__segments" role="group" aria-labelledby="dock-summon-mode-label">${modes.map(([value,label])=>
+    `<button type="button" data-dock-summon-mode="${value}" aria-pressed="${mode===value}" ${disabled||!dock.summonEnabled?'disabled':''}>${label}</button>`).join('')}</div></div>`+
+    `<p data-dock-summon-edge-hint${dock.summonEnabled&&mode==='edge-fullscreen'?'':' hidden'}>${t('浏览器等普通全屏下，指针在屏幕边缘稍停即可唤出。独占全屏、演示模式和已标记的游戏仍受保护。','Pause at the screen edge to summon the Dock in full-screen apps such as browsers. Exclusive full screen, presentation mode, and games you mark stay protected.')}</p>`;
+}
 const summonConflict=state=>state.dock.enabled&&usesSummonShortcut(state.dock)&&state.dock.summonShortcutCode&&
   !busy(state)&&state.dock.summonHotkeyRegistered===false?t('快捷键不可用，请换一组','Shortcut unavailable. Choose another.') : '';
 function summonShortcutRow(state){
@@ -254,7 +262,7 @@ export function dockPage(state,tab='dock') {
     (systemTrayAvailable?`<div class="setting-row"><label>${t('控制中心','Control center')}</label>${toggle(state.dock.systemTray,t('控制中心','Control center'),'dock-system-tray',disabled)}</div>`:'')+
     `<div class="setting-row"><label>${t('系统托盘','System tray')}</label>${toggle(state.dock.showNotificationArea??true,t('系统托盘','System tray'),'dock-show-notification-area',disabled)}</div>`,t('显示','Display'))+
     settingsGroup(`<div class="setting-row"><label>${t('启用唤出','Enable summon')}</label>${toggle(state.dock.summonEnabled,t('Dock 栏唤出','Summon Dock'),'dock-summon-enabled',disabled)}</div>`+
-    summonShortcutRow(state),t('Dock 栏唤出','Summon Dock'))+
+    summonModeRows(state.dock,disabled)+summonShortcutRow(state),t('Dock 栏唤出','Summon Dock'))+
     settingsReset('dock-reset',disabled,{currentStyle:true}):
     `<div class="settings-details"><h3>${t('功能说明','About the Dock')}</h3>`+
     `<p>${t('启动台显示桌面上的图标（桌面本身不变），可以搜索，也可以用“添加”加入文件和文件夹。将运行区图标拖过分隔线，松开即可固定到应用区的对应位置。也可以右键固定或移除图标。','The launchpad shows your desktop icons (the desktop itself is unchanged); search them or use Add for files and folders. Drag a running app across the divider and drop it where you want to pin it. You can also right-click to pin or unpin.')}</p></div>`;
@@ -359,6 +367,15 @@ export function syncDockControls(root,state) {
     button.classList.toggle('checked',state.dock.summonEnabled);
     button.setAttribute('aria-checked',String(state.dock.summonEnabled));syncSettingsControlBusy(button,disabled);
   });
+  const summonMode=state.dock.summonMode??dockSummonModeDefault;
+  const modeRow=root.querySelector('[data-dock-summon-mode-row]');
+  if(modeRow)modeRow.hidden=!state.dock.summonEnabled;
+  root.querySelectorAll('[data-dock-summon-mode]').forEach(button=>{
+    button.setAttribute('aria-pressed',String(button.dataset.dockSummonMode===summonMode));
+    syncSettingsControlBusy(button,disabled||!state.dock.summonEnabled);
+  });
+  const edgeHint=root.querySelector('[data-dock-summon-edge-hint]');
+  if(edgeHint)edgeHint.hidden=!state.dock.summonEnabled||summonMode!=='edge-fullscreen';
   const shortcutRow=root.querySelector('.dock-summon-shortcut-row');
   if(shortcutRow)shortcutRow.hidden=!usesSummonShortcut(state.dock);
   const status=root.querySelector('[data-settings-scope="dock"] .status');

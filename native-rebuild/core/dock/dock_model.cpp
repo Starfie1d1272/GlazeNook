@@ -179,7 +179,7 @@ bool Valid(const Preferences& value, const TextKey& pathKey) {
            value.animationDuration>=50 && value.animationDuration<=2000 &&
            value.launchpadScale>=MinLaunchpadScale&&value.launchpadScale<=MaxLaunchpadScale&&
            value.launchpadIconScale>=MinLaunchpadIconScale&&value.launchpadIconScale<=MaxLaunchpadIconScale&&
-           (value.summonMode == SummonMode::Shortcut || value.summonMode == SummonMode::Edge) &&
+           (value.summonMode == SummonMode::Shortcut || IsEdgeSummon(value.summonMode)) &&
            ValidSummonShortcut(value.summonShortcutCode)&&
            ValidEdge(value.edge) && ValidPosition(value.position) && ValidPositionMode(value.positionMode) && ValidPositionOffset(value.positionOffset) &&
            ValidBottomOffset(value.bottomOffset) && ValidIconSpacing(value.iconSpacing) &&
@@ -214,7 +214,7 @@ bool Encode(const Preferences& value, std::string& output) {
         // A missing mode is the original shortcut behavior and keeps older
         // clients able to read preferences that still use that behavior.
         if (value.summonMode != SummonMode::Shortcut) {
-            if (value.summonMode != SummonMode::Edge) return false;
+            if (!IsEdgeSummon(value.summonMode)) return false;
             text["summonMode"] = SummonModeName(value.summonMode);
         }
         if (!value.screenIdentity.empty()) text["screenIdentity"] = value.screenIdentity;
@@ -297,6 +297,7 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         if (json.contains("summonEnabled")) value.summonEnabled = json.at("summonEnabled").get<bool>();
         if (const auto mode = json.find("summonMode"); mode != json.end()) {
             if (*mode == "edge") value.summonMode = SummonMode::Edge;
+            else if (*mode == "edge-fullscreen") value.summonMode = SummonMode::EdgeFullscreen;
             else if (*mode != "shortcut") return false;
         }
         if (json.contains("summonShortcutCode")) {

@@ -77,12 +77,19 @@ test('Dock running-area switch uses the real page, acknowledgement and saved sta
           const recorder=page.locator('[data-dock-summon-shortcut]'),clear=page.locator('[data-action="dock-summon-clear"]');
           const summon=page.locator('[data-action="dock-summon-enabled"]');
           const hint=page.locator('[data-dock-summon-edge-hint]');
-          assert.equal(await page.locator('[data-dock-summon-mode-row]').count(),0);
-          assert.equal(await hint.count(),0);
+          const modes=page.locator('[data-dock-summon-mode-row]');
+          assert.ok(await modes.isHidden());
+          assert.ok(await hint.isHidden());
           assert.ok(await recorder.isHidden());
           assert.equal(await page.locator('details.settings-group > summary').count(),0);
           await summon.click();await page.evaluate(()=>runningAreaFixture.reply());
           assert.ok(await recorder.isVisible());assert.match(await recorder.innerText(),/Insert/i);
+          await modes.locator('[data-dock-summon-mode="edge-fullscreen"]').click();
+          assert.equal(await page.evaluate(()=>runningAreaFixture.pending),'v1|dock|summonMode|edge-fullscreen');
+          await page.evaluate(()=>runningAreaFixture.reply());
+          assert.ok(await recorder.isHidden());assert.ok(await hint.isVisible());
+          await modes.locator('[data-dock-summon-mode="shortcut"]').click();
+          await page.evaluate(()=>runningAreaFixture.reply());assert.ok(await hint.isHidden());
           await summon.click();await page.evaluate(()=>runningAreaFixture.reply());
           assert.ok(await recorder.isHidden());
           await summon.click();await page.evaluate(()=>runningAreaFixture.reply());
@@ -92,7 +99,7 @@ test('Dock running-area switch uses the real page, acknowledgement and saved sta
           await page.evaluate(()=>runningAreaFixture.reply());assert.match(await recorder.innerText(),/K/);
           await clear.click();assert.equal(await page.evaluate(()=>runningAreaFixture.pending),'v1|dock|summonShortcut|0');
           await page.evaluate(()=>runningAreaFixture.reply());assert.ok(await clear.isHidden());
-          report.cases.push('summon off by default, edge option hidden, shortcut recorded and cleared');
+          report.cases.push('summon off by default, fullscreen opt-in, shortcut recorded and cleared');
         };
         await page.goto(harness.origin);await openSettings();
         if(process.env.LUME_DOCK_SUMMON_ONLY==='1'){
