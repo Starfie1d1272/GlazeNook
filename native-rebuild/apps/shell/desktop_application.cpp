@@ -583,6 +583,7 @@ struct DesktopApplication::State {
                 if(exiting)return;
                 if(command.action==ui::WallpaperAction::Stats||command.action==ui::WallpaperAction::Like||
                     command.action==ui::WallpaperAction::EndStats) {
+                    if(!options.verification)return;
                     if(command.action!=ui::WallpaperAction::EndStats&&!wallpaper.IsOfficialId(command.id)) {
                         account.HandleWallpaper({ui::WallpaperAction::EndStats});return;
                     }
@@ -1076,6 +1077,7 @@ struct DesktopApplication::State {
     // Module snapshots are captured on the UI thread before entering the job session.
     DiagnosticReportInput DiagnosticInput(const std::string& note) {
         DiagnosticReportInput input;
+        input.videoWallpaperSupported=options.verification;
         input.dataDirectory=std::filesystem::u8path(options.applicationSettings.dataDirectory);
         input.logDirectory=lume::platform::windows::diag::Directory();
         wchar_t executable[MAX_PATH]{};
@@ -1128,7 +1130,7 @@ struct DesktopApplication::State {
         if(signature.empty()||!diagnosticTray||options.verification||exiting)return;
         std::string titles;
         for(const auto& check:checks)if(check.status==CheckStatus::Problem)titles+=(titles.empty()?"":"、")+check.title;
-        diagnosticTray->ShowNotice(L"Lume 自检发现问题",Wide("“"+titles+"”可能无法正常工作。点击查看原因和解决办法。"));
+        diagnosticTray->ShowNotice(L"GlazeNook 自检发现问题",Wide("“"+titles+"”可能无法正常工作。点击查看原因和解决办法。"));
     }
     void DrainReport() {
         const auto result=diagnosticJobs.Drain();

@@ -18,6 +18,7 @@ struct DiagnosticReportInput {
     std::filesystem::path installDirectory;
     std::filesystem::path outputDirectory;  // Empty: the user's desktop. Keeps at most 5 own reports / 160 MiB.
     std::string version;
+    bool videoWallpaperSupported = true;
     std::string note;           // What the user saw, optional.
     nlohmann::json modules = nlohmann::json::object();  // type -> state message.
 };

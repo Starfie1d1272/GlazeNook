@@ -10,7 +10,7 @@ const leavingWallpaperEngagement = (state,view) => state.view==="wallpaperDetail
   ? emptyWallpaperEngagement(state.wallpaperEngagement.revision) : state.wallpaperEngagement;
 
 export const initialState = () => ({
-  view: "home",
+  view: "desktopBeauty",
   history: [],
   slide: 0,
   query: "",
@@ -86,9 +86,7 @@ export function organizerDisplayedEnabled(state) {
     ? state.organizerPending : state.organizer.enabled;
 }
 const views = [
-  "home",
   "wallpaperLocal",
-  "wallpaperOfficial",
   "desktopBeauty",
   "widgets",
   "clock",
@@ -165,7 +163,7 @@ export function reduce(state, event) {
         : state;
     case "back":
       {
-        const view=state.history.at(-1) || "home";
+        const view=state.history.at(-1) || "desktopBeauty";
         return {
         ...state,
         view,

@@ -55,7 +55,7 @@ const text={
     startupRollback:'开机启动设置恢复失败，请重试。',updateDisabled:'此版本暂不支持下载或安装更新。',
     startupConflict:'检测到其他安装目录或未知启动项，未作更改。',
     updateInvalid:'更新信息验证失败，不能安装。',updateTimeout:'检查更新超时，请重试。',updateCancelled:'已取消检查更新。',
-    diagnosticDescription:'Lume 会自动记录各模块的错误状态；你只需在需要时补充现象，再复制或导出诊断摘要。',
+    diagnosticDescription:'GlazeNook 会自动记录各模块的错误状态；你只需在需要时补充现象，再复制或导出诊断摘要。',
     diagnosticPrivacy:'运行摘要自动保存在本机，复制或导出后由你决定是否分享，不会自动上传。窗口和运行状态不能证明每个像素都已正确显示。',
     diagnosticSummary:'问题描述（可选）',diagnosticSummaryPlaceholder:'如果愿意，可以补充你看到的现象',
     diagnosticCopy:'复制诊断摘要',diagnosticExport:'导出诊断包',

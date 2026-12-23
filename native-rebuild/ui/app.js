@@ -104,7 +104,6 @@ const content = document.querySelector("#content"),
 const interactionMotion=mountInteractionMotion(app);
 const notices = createNoticeController(notice);
 let wallpaperPreviewLease=null,wallpaperPreviewIntent=null,wallpaperPendingRemove=null;
-let wallpaperStatsId="";
 const wallpaperPreloader=createWallpaperPreloader({onSuccess:rememberWallpaperAssetSuccess,onFailure:rememberWallpaperAssetFailure});
 let rememberedHomeView=null;
 const wallpaperScroll=createWallpaperScrollMemory();
@@ -315,8 +314,7 @@ function dispatch(event) {
         quotaDenied(state.wallpaper) && !quotaDenied(previousWallpaper)) {
       notices.dismiss();modal.showQuota(state.wallpaperAccount.status==="signed-in");
     }
-    syncWallpaperStats();
-    if (state.view==="dynamicIsland") syncIslandControls(content,state);
+      if (state.view==="dynamicIsland") syncIslandControls(content,state);
     if ((state.view==="search" || state.view==="home") &&
       (previousWallpaper.catalog!==state.wallpaper.catalog ||
        previousWallpaper.library!==state.wallpaper.library)) render();
@@ -325,7 +323,6 @@ function dispatch(event) {
     if (feedback && !["wallpaperLocal","wallpaperOfficial","wallpaperDetail"].includes(state.view)) showNotice(feedback);
     updateVisibility();
     if (event.type==="host" && event.message.type==="wallpaper-state") continueWallpaperPreview();
-    ensureWallpaperCatalog();
   } else if (event.type === "carousel" && state.view === "home") {
     updateHomeCarousel(content, state);
     carouselTimer.dispose();
@@ -349,7 +346,6 @@ function render() {
   interactionMotion.capture();
   radialShortcut.cancel();
   dockSummonShortcut.cancel();
-  syncWallpaperStats();
   wallpaperScroll.capture(content);
   if (state.view !== "applicationSettings") applicationSettings.hide();
   stopWallpaperPreview();
@@ -419,7 +415,6 @@ function render() {
   unmountChoice.refresh();
   syncDropZone();
   updateVisibility();
-  ensureWallpaperCatalog();
 }
 function syncDropZone() {
   const next=state.view==="wallpaperLocal"?"local":"none";
@@ -562,20 +557,6 @@ function continueWallpaperPreview() {
   }
   lease.started=true;
   playWallpaperPreviewAttempt(lease,media,source,candidate);
-}
-function ensureWallpaperCatalog() {
-  if (!["home","wallpaperOfficial","wallpaperDetail","search"].includes(state.view) || state.wallpaperCatalogRequested ||
-    ["loading","saving","unavailable"].includes(state.wallpaperStatus) || state.wallpaper.catalogStatus==="loading") return;
-  state=reduce(state,{type:"wallpaper-catalog-requested"});
-  if (state.wallpaper.catalogStatus==="idle" || state.wallpaper.catalogStatus==="failed") requestWallpaper("refresh");
-  else if (state.wallpaper.catalogError==="WALLPAPER_CATALOG_CACHED") requestWallpaper("refreshVideos");
-}
-function syncWallpaperStats() {
-  const id=state.view==="wallpaperDetail" ? selectedWallpaper(state)?.officialId || "" : "";
-  if(id===wallpaperStatsId)return;
-  wallpaperStatsId=id;
-  state=reduce(state,{type:"wallpaper-engagement-reset"});
-  bridge.wallpaper(id ? "stats" : "endStats",id ? {id} : {});
 }
 function requestWallpaper(action,fields={}) {
   if (state.wallpaperStatus==="saving" && !["cancel","cancelDownload","stopAll"].includes(action) &&
@@ -977,7 +958,7 @@ const unsubscribe = bridge.subscribe((message) => {
     tab = isIsland ? (showIslandNotifications ? 'notifications' : 'home') : message.page==="todayTodo" ? "todo" : message.page==="dock" ? "dock" : "settings";
     if(showIslandStyle)state={...state,islandStyleWidget:message.section};
     if (state.view !== message.page) {
-      state = {...state, view:message.page, history:["icons","taskbar","minimize","radial","dock","dynamicIsland"].includes(message.page)?["home","desktopBeauty"]:["home","desktopBeauty","widgets"]};
+      state = {...state, view:message.page, history:["icons","taskbar","minimize","radial","dock","dynamicIsland"].includes(message.page)?["desktopBeauty"]:["desktopBeauty","widgets"]};
     }
     render();
     if(showIslandNotifications)sendIslandNotificationCommand({version:1,scope:'island-notifications',action:'snapshot'});
@@ -1013,10 +994,6 @@ window.addEventListener("beforeunload", () => {
   clockTimer.dispose();
   carouselTimer.dispose();
   stopWallpaperPreview();
-  if(wallpaperStatsId) {
-    wallpaperStatsId="";
-    bridge.wallpaper("endStats");
-  }
   applicationSettings.dispose();
   titlebar.dispose();
   unsubscribe();

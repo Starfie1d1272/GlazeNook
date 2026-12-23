@@ -18,7 +18,7 @@ struct SelfCheck {
     std::string fix;      // what the user can do; empty when Ok
 };
 std::vector<SelfCheck> RunSelfChecks(const std::filesystem::path& installDirectory,
-                                   const nlohmann::json& modules = nlohmann::json::object());
+                                   const nlohmann::json& modules = nlohmann::json::object(), bool videoWallpaperSupported = true);
 // Combine the environment check with the module's observed effect state. Kept
 // separate so a live process can never stand in for confirmed taskbar effects.
 void ApplyTaskbarRuntimeState(SelfCheck&, const nlohmann::json& modules);

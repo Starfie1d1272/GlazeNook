@@ -47,8 +47,8 @@ constexpr std::size_t MaxWerReports = 10;
 constexpr std::size_t MaxEventRecords = 60;
 constexpr std::size_t MaxSavedReports = 5;
 constexpr std::uintmax_t MaxSavedReportBytes = 160ull << 20;
-constexpr wchar_t ReportPrefix[] = L"Lume诊断报告-";
-constexpr wchar_t PartialName[] = L"Lume诊断报告-export.partial";
+constexpr wchar_t ReportPrefix[] = L"GlazeNook诊断报告-";
+constexpr wchar_t PartialName[] = L"GlazeNook诊断报告-export.partial";
 
 class ExportLock {
 public:
@@ -114,7 +114,7 @@ struct SavedReport { fs::path path;std::uintmax_t bytes;FILETIME written; };
 std::vector<SavedReport> SavedReports(const fs::path& folder, bool partial = false) {
     std::vector<SavedReport> reports;
     WIN32_FIND_DATAW item{};
-    const auto find = FindFirstFileW((folder / L"Lume诊断报告-*").c_str(), &item);
+    const auto find = FindFirstFileW((folder / L"GlazeNook诊断报告-*").c_str(), &item);
     if (find == INVALID_HANDLE_VALUE) return reports;
     do {
         if (!(item.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
@@ -692,7 +692,7 @@ std::string Summary(const DiagnosticReportInput& input, const Json& system, cons
                     const std::vector<std::string>& crashes, const std::vector<std::string>& skipped,
                     const std::vector<SelfCheck>& checks, bool report, std::size_t skippedOmitted = 0) {
     std::string text;
-    text += std::string(report ? "Lume 诊断报告" : "Lume 诊断信息") + "\r\n生成时间: " + Now() + "\r\nLume 版本: " + input.version + "\r\n";
+    text += std::string(report ? "GlazeNook 诊断报告" : "GlazeNook 诊断信息") + "\r\n生成时间: " + Now() + "\r\nGlazeNook 版本: " + input.version + "\r\n";
     const auto& os = system["windows"];
     // Windows 11 keeps "Windows 10" in ProductName; the build tells them apart.
     auto product = os.value("productName", std::string{});
@@ -730,7 +730,7 @@ std::string Summary(const DiagnosticReportInput& input, const Json& system, cons
     if (!report) {
         text += "\r\n日志位置: " + input.logDirectory.u8string() + "\r\n";
         if (!input.note.empty()) text += "\r\n用户描述: " + input.note + "\r\n";
-        text += "\r\n需要更多信息时，请在 Lume 设置 > 问题反馈 中生成诊断报告并发送 zip 文件。\r\n";
+        text += "\r\n需要更多信息时，请在 GlazeNook 设置 > 问题反馈 中生成诊断报告并发送 zip 文件。\r\n";
         return text;
     }
     if (!skipped.empty()) {
@@ -794,9 +794,9 @@ std::string DiagnosticText(const DiagnosticReportInput& input) {
         const auto system = DescribeSystem();
         Json problems = Json::array();
         for (const auto& problem : Problems(input.modules)) problems.push_back(problem);
-        return Summary(input, system, problems, 0, CrashEvents().rows, {}, RunSelfChecks(input.installDirectory, input.modules), false);
+        return Summary(input, system, problems, 0, CrashEvents().rows, {}, RunSelfChecks(input.installDirectory, input.modules, input.videoWallpaperSupported), false);
     } catch (const std::exception& error) {
-        return std::string("Lume ") + input.version + " 诊断信息生成失败: " + error.what();
+        return std::string("GlazeNook ") + input.version + " 诊断信息生成失败: " + error.what();
     }
 }
 
@@ -850,7 +850,7 @@ DiagnosticReportResult WriteDiagnosticReport(const DiagnosticReportInput& input)
         add("modules.json", dump(input.modules));
         const auto crashes = CrashEvents();
         add("windows-events.txt", crashes.text);
-        const auto checks = RunSelfChecks(input.installDirectory, input.modules);
+        const auto checks = RunSelfChecks(input.installDirectory, input.modules, input.videoWallpaperSupported);
         add("self-check.json", dump(SelfChecksJson(checks)));
         // Read once so all four exports describe the same bounded, redacted
         // history. Preserve them ahead of the larger logs and crash dumps.
@@ -921,7 +921,7 @@ DiagnosticReportResult WriteDiagnosticReport(const DiagnosticReportInput& input)
         SYSTEMTIME time{};
         GetLocalTime(&time);
         wchar_t name[96]{};
-        swprintf_s(name, L"Lume诊断报告-%04u%02u%02u-%02u%02u%02u.zip", time.wYear, time.wMonth, time.wDay, time.wHour,
+        swprintf_s(name, L"GlazeNook诊断报告-%04u%02u%02u-%02u%02u%02u.zip", time.wYear, time.wMonth, time.wDay, time.wHour,
                    time.wMinute, time.wSecond);
         const auto target = folder / name;
         const auto partial = folder / PartialName;
