@@ -193,7 +193,7 @@ struct DockSession::Impl {
     const bool animationAvailable = animation.Available();
     bool motionRunning = false, animationApplyFailed = false;
     bool AnimationRequested() const { return animationAvailable && prefs.animation; }
-    bool AnimationEnabled() const { return AnimationRequested() && motionRunning; }
+    bool AnimationEnabled() const { return AnimationRequested() && motionRunning && !gameIdle; }
     Notify notify;
     std::function<void()> openManager, openSettings;
     std::function<bool()> managerVisible;
@@ -1329,6 +1329,7 @@ struct DockSession::Impl {
             const bool ok = animation.Configure(motion);
             motionRunning = ok && motion.enabled;
             if (!ok) LogMotionFailure();
+            if (idle && summoned) Refresh(true);
         }
     }
     void CancelRestore() {
