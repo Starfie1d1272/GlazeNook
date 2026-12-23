@@ -63,7 +63,7 @@ struct OrganizerIconCache::Impl {
         if(!pixelSize||pixelSize>256)return false;
         std::set<std::wstring> nextWanted;
         for(const auto& path:paths){
-            if(!Local(path)&&!IsDockShellTarget(path))return false;
+            if(!Local(path)&&!IsDockShellTarget(path)&&!IsAppsFolderItem(path))return false;
             nextWanted.insert(path);
         }
         // Count unique paths: the Dock often supplies the same executable via

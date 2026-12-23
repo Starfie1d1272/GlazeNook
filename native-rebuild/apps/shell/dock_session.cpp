@@ -637,8 +637,11 @@ struct DockSession::Impl {
         }
         return cached.bitmap;
     }
+    std::wstring AppIconPath(const dock::Item& item) const {
+        return AppsFolderItem(OrganizerWide(item.appId));
+    }
     const std::string& IconPath(const dock::Item& item) const {
-        return item.kind == dock::Kind::Lume ? lumePath : !item.iconPath.empty() ? item.iconPath : item.path;
+        return item.kind == dock::Kind::Lume ? lumePath : item.path;
     }
     std::shared_ptr<const WidgetBitmap> Icon(const dock::Item& item) {
         switch (item.kind) {
@@ -656,6 +659,11 @@ struct DockSession::Impl {
             break;
         default: break;
         }
+        if (!item.iconPath.empty())
+            if (const auto icon = icons.Find(OrganizerWide(item.iconPath))) return icon;
+        const auto app = AppIconPath(item);
+        if (!app.empty())
+            if (const auto icon = icons.Find(app)) return icon;
         const auto& path = IconPath(item);
         return path.empty() ? nullptr : icons.Find(OrganizerWide(path));
     }
@@ -666,6 +674,9 @@ struct DockSession::Impl {
             if (item.kind == dock::Kind::Collection) {
                 for (const auto& member : item.previewPaths) paths.push_back(OrganizerWide(member));
             } else {
+                if (!item.iconPath.empty()) paths.push_back(OrganizerWide(item.iconPath));
+                const auto app = AppIconPath(item);
+                if (!app.empty()) paths.push_back(app);
                 const auto& path = IconPath(item);
                 if (!path.empty()) paths.push_back(OrganizerWide(path));
             }
@@ -756,10 +767,15 @@ struct DockSession::Impl {
             const auto key = pathKey(prefs.pinned[i]);
             if (!resolved[i].appId.empty() || !rawPins.count(key)) continue;
             const auto found = defaultIds.find(key);
-            if (found != defaultIds.end() && !found->second.empty() &&
-                std::any_of(running.begin(), running.end(), [&](const auto& app) {
-                    return app.appId == found->second && pathKey(app.executable) == key;
-                })) resolved[i].appId = found->second;
+            const dock::RunningApp* match = nullptr;
+            for (const auto& app : running) {
+                if (app.appId.empty() || pathKey(app.executable) != key) continue;
+                const bool registered = found != defaultIds.end() && app.appId == found->second;
+                if (!app.nativePackage && !registered) continue;
+                if (match && match->appId != app.appId) { match = nullptr; break; }
+                match = &app;
+            }
+            if (match) resolved[i].appId = match->appId;
         }
         return resolved;
     }
@@ -1570,7 +1586,10 @@ struct DockSession::Impl {
             const auto pinned = std::find_if(targets.begin(), targets.end(),
                 [&](const auto& target) { return appId == target.appId; });
             if (pinned != targets.end()) return prefs.pinned[static_cast<std::size_t>(pinned - targets.begin())];
-            return dock_sources::InstalledAppShortcut(appId);
+            if (const auto link = dock_sources::InstalledAppShortcut(appId)) return link;
+            // Store a local Shell shortcut when Windows only registers the app
+            // in AppsFolder, not as a Start Menu link.
+            return ShellLocationShortcut(AppsFolderItem(OrganizerWide(appId)));
         }
         const auto* location = DockShellLocation(OrganizerWide(path));
         if (!location) return path;

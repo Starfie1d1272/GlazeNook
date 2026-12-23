@@ -1,6 +1,7 @@
 #pragma once
 #include <cwchar>
 #include <initializer_list>
+#include <string>
 #include <string_view>
 
 namespace lume::platform::windows {
@@ -21,6 +22,24 @@ inline const wchar_t* DockShellLocation(std::wstring_view path) {
     if (path.size() > panel.size() && path[panel.size()] == L'\\' &&
         _wcsnicmp(path.data(), panel.data(), panel.size()) == 0) return ControlPanelLocation;
     return nullptr;
+}
+
+inline constexpr std::wstring_view AppsFolderPrefix = LR"(shell:AppsFolder\)";
+
+// A single registered application child, never a general Shell parsing path.
+inline bool IsAppsFolderItem(std::wstring_view path) {
+    if (path.substr(0, AppsFolderPrefix.size()) != AppsFolderPrefix) return false;
+    const auto id = path.substr(AppsFolderPrefix.size());
+    if (id.empty() || id.size() > 128) return false;
+    for (const auto ch : id)
+        if (!((ch >= L'A' && ch <= L'Z') || (ch >= L'a' && ch <= L'z') ||
+              (ch >= L'0' && ch <= L'9') || ch == L'.' || ch == L'_' || ch == L'-' || ch == L'!'))
+            return false;
+    return id != L"." && id != L"..";
+}
+inline std::wstring AppsFolderItem(std::wstring_view appId) {
+    auto path = std::wstring(AppsFolderPrefix) + std::wstring(appId);
+    return IsAppsFolderItem(path) ? path : std::wstring{};
 }
 
 inline bool IsDockShellTarget(std::wstring_view path) {
