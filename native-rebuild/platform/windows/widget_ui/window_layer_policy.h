@@ -191,17 +191,22 @@ inline bool DesktopFamily(HWND window) {
 }
 inline bool Blocked(HWND window, const Entry& entry, const Context& state, const RECT* proposed = nullptr) {
     if (!enabled || entry.kind == Kind::ExplicitTool) return false;
+    RECT bounds{};
     if (entry.kind == Kind::DockPreview) {
         if (!entry.wanted) return false;
         // Preview is tied to the application that was in front on hover.
         // Keep the game guard even when general widget hiding is disabled.
         if (entry.previewForeground != state.foreground || state.exclusive || state.allDisplays) return true;
-        if (!entry.fullscreenBypass && (balancedPolicyIdle || !state.fullscreen.empty())) return true;
+        if (entry.fullscreenBypass) return false;
+        if (balancedPolicyIdle && state.fullscreen.empty()) return true; // windowed game or settling
+        if (entry.owner) GetWindowRect(entry.owner, &bounds);
+        if (std::any_of(state.fullscreen.begin(), state.fullscreen.end(),
+            [&](const RECT& display) { return Intersects(bounds, display); })) return true;
     }
     if (entry.fullscreenBypass) return false;
     if (entry.owner && (!IsWindow(entry.owner) || Suppressed(entry.owner))) return true;
     if (entry.owner && TransientPopup(entry.kind) && !IsWindowVisible(entry.owner)) return true;
-    RECT bounds{}; if(proposed)bounds=*proposed;else GetWindowRect(window, &bounds);
+    if(proposed)bounds=*proposed;else GetWindowRect(window, &bounds);
     if (IsRectEmpty(&bounds) && entry.owner) GetWindowRect(entry.owner, &bounds);
     const auto* island=IslandPolicy(entry);
     if (balancedIdle && entry.kind!=Kind::Editor) return true;
@@ -341,7 +346,6 @@ inline LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l,
             if (position->flags & SWP_SHOWWINDOW) {
                 found->second.wanted = true;
                 if (enabled) context = ReadContext();
-                if (found->second.kind == Kind::DockPreview) found->second.previewForeground = context.foreground;
             }
             RECT proposed{};GetWindowRect(window,&proposed);
             const LONG width=proposed.right-proposed.left,height=proposed.bottom-proposed.top;
@@ -402,6 +406,11 @@ inline void ConfigureIsland(HWND window,bool aboveApplications,bool hideFullscre
     if(found==windows.end()||found->second.kind!=Kind::Island)return;
     found->second.aboveApplications=aboveApplications;found->second.hideFullscreen=hideFullscreen;
     if(enabled){context=ReadContext();Apply(window);}
+}
+inline void BindDockPreview(HWND window) {
+    const auto found = windows.find(window);
+    if (found != windows.end() && found->second.kind == Kind::DockPreview)
+        found->second.previewForeground = enabled ? context.foreground : nullptr;
 }
 inline bool SetFullscreenBypass(HWND window,bool bypass) {
     const auto found=windows.find(window);

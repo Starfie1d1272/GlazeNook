@@ -1138,6 +1138,7 @@ struct DockWindow::Impl {
         if (!previewSurface.Upload(previewBitmap)) { HidePreview(); return; }
         if (opening) {
             window_layer::Refresh();
+            window_layer::BindDockPreview(preview);
             window_layer::SetFullscreenBypass(preview, desktopLayer.FullscreenBypass());
             if (!reducedMotion) previewSlideStart = AnimationSeconds();
         }
