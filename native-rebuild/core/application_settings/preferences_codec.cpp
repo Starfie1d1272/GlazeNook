@@ -202,7 +202,7 @@ StartupEntryKind ClassifyStartupEntry(const StartupEntry& entry, std::wstring_vi
                 return StartupEntryKind::Legacy;
             return StartupEntryKind::OtherInstallation;
         }
-        if (SamePath(name, L"LumeShell.exe") && arguments == L" --tray-only")
+        if ((SamePath(name, L"GlazeNook.exe") || SamePath(name, L"LumeShell.exe")) && arguments == L" --tray-only")
             return StartupEntryKind::OtherInstallation;
     } catch (...) {}
     return StartupEntryKind::Foreign;

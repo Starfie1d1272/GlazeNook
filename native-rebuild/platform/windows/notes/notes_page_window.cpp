@@ -1,4 +1,5 @@
 #include "platform/windows/notes/notes_page_window.h"
+#include "platform/windows/product_identity.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/lume_resource.h"
 #include "platform/windows/webview_com_support.h"
@@ -49,7 +50,7 @@ std::filesystem::path ProfileDirectory() {
     PWSTR local = nullptr;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)))
         return {};
-    const auto path = std::filesystem::path(local) / L"Lume" / L"WebView2";
+    const auto path = std::filesystem::path(local) / product::Name / L"WebView2";
     CoTaskMemFree(local);
     return path;
 }

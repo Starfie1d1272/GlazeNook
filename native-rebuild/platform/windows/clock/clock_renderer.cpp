@@ -83,9 +83,8 @@ private:
     std::vector<std::wstring> files_;
 };
 
-const wchar_t* const kFontFiles[]={L"GeosansLight.ttf",L"Ruthligos.ttf",L"Quicksand.otf",
-    L"Anurati.otf",L"Allura.otf",L"Futurist Fixed-width.ttf"};
-const wchar_t* const kFamilies[]={L"GeosansLight",L"Ruthligos",L"Quicksand",L"Anurati",L"Allura",L"Futurist Fixed-width"};
+const wchar_t* const kFontFiles[]={L"Quicksand.otf",L"Allura.otf"};
+const wchar_t* const kFamilies[]={L"Quicksand",L"Allura"};
 
 std::filesystem::path FontDirectory() {
     wchar_t module[32768]{};
@@ -96,10 +95,6 @@ std::filesystem::path FontDirectory() {
 }
 
 std::wstring Two(unsigned value) { wchar_t buffer[16]{}; std::swprintf(buffer,16,L"%02u",value); return buffer; }
-std::wstring Upper(std::wstring text) {
-    for (auto& character:text) if(character>=L'a' && character<=L'z') character-=L'a'-L'A';
-    return text;
-}
 const wchar_t* const kDays[]={L"Sunday",L"Monday",L"Tuesday",L"Wednesday",L"Thursday",L"Friday",L"Saturday"};
 const wchar_t* const kWeekdays[]={L"周日",L"周一",L"周二",L"周三",L"周四",L"周五",L"周六"};
 const wchar_t* const kMonths[]={L"January",L"February",L"March",L"April",L"May",L"June",L"July",L"August",L"September",L"October",L"November",L"December"};
@@ -281,7 +276,7 @@ bool ClockRenderer::Initialize() {
     candidate->registered=true;
     const int key=1;
     if (FAILED(candidate->write->CreateCustomFontCollection(candidate->loader,&key,sizeof(key),candidate->collection.put()))) return false;
-    // DirectWrite otherwise silently substitutes a system face. Require every original family.
+    // Check the two packaged OFL families; the remaining faces come from Windows.
     for (const auto* family:kFamilies) {
         UINT32 index=0; BOOL exists=FALSE;
         if (FAILED(candidate->collection->FindFamilyName(family,&index,&exists)) || !exists) return false;
@@ -299,10 +294,8 @@ bool ClockRenderer::Render(clock::Style style, const clock::Appearance& appearan
     const bool card=clock::IsCard(style);
     // Each text style is designed on its own box and fitted into the strip:
     // unit is the size of one design unit, width and height the fitted box.
-    // Mond was drawn 720 wide with its letters far apart; on the strip the
-    // letters close up so the weekday can be set large.
-    const float designWidth=style==clock::Style::Welfare ? 360.0f : style==clock::Style::Mond ? 430.0f : modern ? 440.0f : 520.0f;
-    const float designHeight=style==clock::Style::Welfare ? 150.0f : style==clock::Style::Mond ? 165.0f : modern ? 152.0f : 225.0f;
+    const float designWidth=modern ? 440.0f : 400.0f;
+    const float designHeight=modern ? 152.0f : 160.0f;
     const float baseWidth=appearance.legacySize ? 320.0f : 400.0f;
     const float baseHeight=appearance.legacySize ? 152.0f : 190.0f;
     const float stripWidth=baseWidth*scale,stripHeight=baseHeight*scale;
@@ -328,7 +321,8 @@ bool ClockRenderer::Render(clock::Style style, const clock::Appearance& appearan
         const float opacity=static_cast<float>(alpha*(appearance.customColor ? appearance.alpha : 255))/(255.0f*255.0f);
         const auto tint=D2D1::ColorF(static_cast<float>((rgb>>16)&255)/255.0f,static_cast<float>((rgb>>8)&255)/255.0f,
                                     static_cast<float>(rgb&255)/255.0f,opacity);
-        if (FAILED(state_->write->CreateTextFormat(family,modern ? nullptr : state_->collection.get(),weight,
+        const bool bundled=wcscmp(family,L"Quicksand")==0 || wcscmp(family,L"Allura")==0;
+        if (FAILED(state_->write->CreateTextFormat(family,bundled ? state_->collection.get() : nullptr,weight,
             DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,points*(4.0f/3.0f)*unit,L"en-US",format.put()))) { success=false; return; }
         format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -356,18 +350,14 @@ bool ClockRenderer::Render(clock::Style style, const clock::Appearance& appearan
     const auto seconds=[&] { return reference ? std::wstring(L"00:00:00") : time24+L":"+Two(time.wSecond); };
     const auto compose=[&] {
     if (style==clock::Style::Welfare) {
-        line(time24,L"GeosansLight",40,50,1,0xffffff,255);
-        line(Two(time.wDay)+L" "+month,L"GeosansLight",20,105,1,0xffffff,255);
-        line(day,L"Ruthligos",70,0,1,0xffffff,90);
+        line(time24,L"Segoe UI",55,10,0,0xffffff,255,DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        line(day+L"  ·  "+month+L" "+Two(time.wDay),L"Quicksand",18,106,0,0xffffff,205);
     } else if (style==clock::Style::Mond) {
-        line(Upper(day),L"Anurati",40*1.06f,0,5,0xffffff,255);
-        line(Upper(Two(time.wDay)+L"  "+month+L",  "+std::to_wstring(time.wYear)+L"."),L"Quicksand",19*1.06f,72*1.06f,0,0xffffff,255);
-        line(L"- "+time24+L" -",L"Quicksand",21*1.06f,116*1.06f,0,0xffffff,255);
+        line(Two(time.wMonth)+L" / "+Two(time.wDay),L"Segoe UI",20,12,0,0xffffff,190);
+        line(time24,L"Segoe UI",58,53,0,0xffffff,255,DWRITE_FONT_WEIGHT_BOLD);
     } else if (style==clock::Style::InsideDream) {
-        line(day,L"Allura",480*0.2f,0,0,0xffffff,255);
-        line(Upper(Two(time.wDay)+L" "+month+L","+std::to_wstring(time.wYear)+L"."),L"Futurist Fixed-width",60*0.2f,800*0.2f,-1,0xa8b5db,255);
-        line(Two(time.wHour%12==0 ? 12 : time.wHour%12)+L":"+Two(time.wMinute)+(time.wHour<12 ? L"|AM" : L"|PM"),
-             L"Futurist Fixed-width",80*0.2f,910*0.2f,0,0xffffff,255);
+        line(day,L"Allura",42,4,0,0xffffff,220);
+        line(time24,L"Consolas",51,76,0,0xffffff,255);
     } else if (style==clock::Style::Simple) {
         line(std::to_wstring(time.wMonth)+L"月"+std::to_wstring(time.wDay)+L"日 "+kWeekdays[time.wDayOfWeek],
              L"Microsoft YaHei UI",14,8,0,0xffffff,195,DWRITE_FONT_WEIGHT_SEMI_BOLD);

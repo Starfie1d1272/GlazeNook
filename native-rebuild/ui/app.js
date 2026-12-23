@@ -204,7 +204,7 @@ const titlebar = mountTitlebar(
   document.querySelector("#titlebar"),
   bridge,
   notify,
-  { onSettings: showApplicationSettings, onLogout: () => applicationSettings.logout() },
+  { localPreview:true, onSettings: showApplicationSettings, onLogout: () => applicationSettings.logout() },
 );
 const modal = createLumeModalController(document, {
   onLogin: () => showApplicationSettings("user"),
@@ -225,6 +225,7 @@ const dailyUpdateReminder = createDailyUpdateReminder(update =>
   state.visible && modal.showPageUpdateReminder(update));
 const applicationSettings = mountApplicationSettings(content, {
   bridge,
+  localPreview:true,
   diagnostics,
   getDiagnosticsContext: () => ({
     language: document.documentElement.lang || "zh-CN",

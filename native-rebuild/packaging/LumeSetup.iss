@@ -1,3 +1,5 @@
+#error GlazeNook uses packaging/stage-preview.ps1; the upstream Lume installer is not buildable here.
+
 #ifndef SourceDir
 #error SourceDir must be supplied by package-original-pages.ps1
 #endif

@@ -1,4 +1,5 @@
 #include "platform/windows/local_settings_file_store.h"
+#include "platform/windows/product_identity.h"
 #include "platform/windows/user_data_files.h"
 
 #include <windows.h>
@@ -70,7 +71,7 @@ namespace {
 namespace fs = std::filesystem;
 bool Writable(const std::filesystem::path& folder);
 // The active and requested paths must survive a move of the settings file.
-constexpr wchar_t DataKey[] = L"Software\\Lume";
+using product::DataKey;
 constexpr wchar_t DataValue[] = L"DataDirectory";
 constexpr wchar_t PendingValue[] = L"PendingDataDirectory";
 constexpr wchar_t AccountValue[] = L"AccountDirectory";
@@ -104,7 +105,7 @@ std::filesystem::path LegacyDataRoot() {
     wchar_t value[32768]{};
     const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", value, static_cast<DWORD>(std::size(value)));
     if (!length || length >= std::size(value)) return {};
-    return std::filesystem::path(value) / L"Lume";
+    return std::filesystem::path(value) / product::Name;
 }
 fs::path InitialRoot(const fs::path& program, const fs::path& configured, bool startup) {
     const auto legacy = LegacyDataRoot();
@@ -122,7 +123,7 @@ fs::path InitialRoot(const fs::path& program, const fs::path& configured, bool s
     // Installations can be shared by multiple Windows users. Claim a fresh
     // Data folder in this user's HKCU; a second profile must not silently open
     // the first user's settings or to-dos.
-    const auto beside = program / L"Data";
+    const auto beside = program / L"GlazeNookData";
     if (program.is_absolute() && Writable(beside) && user_data::Inventory(beside, files) &&
         files.empty() && (!startup || WriteRegistry(DataValue, beside.wstring()))) return beside;
     return legacy;
@@ -197,7 +198,7 @@ bool Writable(const std::filesystem::path& folder) {
     std::filesystem::create_directories(folder, error);
     if (error) return false;
     static std::atomic_uint sequence{};
-    const auto probe = folder / (L".lume-write-probe-" + std::to_wstring(GetCurrentProcessId()) +
+    const auto probe = folder / (L".glazenook-write-probe-" + std::to_wstring(GetCurrentProcessId()) +
                                  L"-" + std::to_wstring(++sequence));
     const HANDLE file = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
         FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
@@ -251,7 +252,7 @@ std::string GetWallpaperRootPathFor(const std::wstring& programFolder, const std
         if (chosen.is_absolute() && Writable(chosen)) return Utf8Path(chosen);
     }
     const auto legacy = Utf8Path(LegacyDataRoot() / L"Wallpapers");
-    const auto target = std::filesystem::path(programFolder) / L"Wallpapers";
+    const auto target = std::filesystem::path(programFolder) / L"GlazeNookWallpapers";
     if (!Writable(target)) return legacy.empty() ? PathUnderLume(L"Wallpapers", true) : legacy;
     std::error_code error;
     const auto old = std::filesystem::u8path(legacy);
@@ -297,7 +298,7 @@ std::string TransferData(const fs::path& from, const fs::path& to) {
     std::vector<fs::path> files;
     if (!user_data::Inventory(from, files)) return "data-move";
     std::error_code ec;
-    const auto stage = to / (L".lume-move-" + std::to_wstring(GetCurrentProcessId()) +
+    const auto stage = to / (L".glazenook-move-" + std::to_wstring(GetCurrentProcessId()) +
                              L"-" + std::to_wstring(GetTickCount64()));
     if (!fs::create_directory(stage, ec)) return "data-move";
     struct Staging {

@@ -8,7 +8,7 @@
 // its HWND, and each program icon by a hash of its executable path. Fixed-size
 // POD only; readers retry while the writer's sequence is odd.
 namespace lume::platform::windows::dock_slots {
-constexpr wchar_t MappingName[] = L"Local\\Lume.Dock.Slots.v1";
+constexpr wchar_t MappingName[] = L"Local\\GlazeNook.Dock.Slots.v1";
 constexpr LONG Capacity = 96;
 enum : LONG { WindowSlot = 1, ProgramSlot = 2 };
 struct Slot { LONG kind; LONG reserved; ULONGLONG key; LONG left, top, right, bottom; };
@@ -31,7 +31,7 @@ constexpr LONG SnapshotSide = 256;
 struct SnapshotHeader { LONG width, height; volatile LONG serial; LONG reserved; };
 inline std::wstring SnapshotName(ULONGLONG window) {
     wchar_t name[64]{};
-    swprintf_s(name, L"Local\\Lume.Dock.Snapshot.v1.%llx", window);
+    swprintf_s(name, L"Local\\GlazeNook.Dock.Snapshot.v1.%llx", window);
     return name;
 }
 constexpr DWORD SnapshotBytes = sizeof(SnapshotHeader) + SnapshotSide * SnapshotSide * 4;

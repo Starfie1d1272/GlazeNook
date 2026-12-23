@@ -39,13 +39,12 @@ cmake --build --preset windows-release
 
 产物在 `build-artifacts/native-rebuild/release/`（与 `native-rebuild/` 同级）。主要文件：
 
-- `LumeShell.exe`：主程序；`LumeLauncher.exe`：启动器
+- `GlazeNook.exe`：主程序；`LumeLauncher.exe`：上游构建保留的兼容目标，试用包不包含
 - `LumeMusicHost.exe`、`LumeIconHost.exe`、`LumeMinimizeHost*.exe`：辅助进程
 - `LumeGlass.dll`：材质；`lume-mpv-stream.dll`：mpv 插件
 - `ui/`：界面网页资源；`taskbar-runtime/`：任务栏核心
 
-直接运行 `LumeShell.exe` 即可启动。壁纸播放还需要 mpv：把 `mpv.exe`（及其 `d3dcompiler_43.dll`）
-放到 `build-artifacts/native-rebuild/wallpaper-runtime/`，或从已安装的 Lume 目录的 `wallpaper-runtime/` 复制。
+直接运行 `GlazeNook.exe`。请先从系统托盘退出 Lume；两者可以保留在同一台电脑上，但同一时间只运行一个桌面增强程序。首次启动使用 GlazeNook 专属数据目录，不导入 Lume 数据。
 
 ## 3. 测试
 
@@ -61,29 +60,16 @@ node --test tests/
 
 部分测试依赖桌面环境（真实窗口、显卡、Edge），在无桌面的环境中会失败或跳过。
 
-## 4. 生成安装程序（可选）
+## 4. Windows 试用包
 
-在线音乐运行库的源码位于 `native-rebuild/music-runtime/`，Folia 适配器原始源码、修改记录和许可保存在其 `vendor/` 下。生成运行库需要官方 Node.js 24.15.0，在 `native-rebuild/` 下运行：
+从 `main` 使用 Actions 的 **Windows x64 build → Run workflow**。运行完成后下载与该提交对应的
+`GlazeNook-Windows-x64-<commit>` artifact。解压其中的 ZIP，保留整个 GlazeNook 文件夹，运行
+`GlazeNook.exe`。`SHA256SUMS.txt` 用于核对 ZIP。电脑需要 Microsoft Edge WebView2 Runtime；
+不需要运行安装程序。试用文件不发布到 Releases。
 
-```powershell
-.\tools\build-folia-runtime.ps1 -Destination ..\build-artifacts\music-runtime-stage -NodePath 'C:\Program Files\nodejs\node.exe'
-```
-
-目标目录须为空。构建脚本使用锁文件安装依赖，生成运行库清单并核对哈希。打包时可以通过 `-MusicRuntimeRoot <运行库目录>` 复用已验证的运行库。
-
-需要 Inno Setup 6 和 innounp。默认在 `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe` 和 WinGet 的 innounp 位置查找，
-也可以用环境变量 `LUME_ISCC`、`LUME_INNOUNP` 指定。还需要上一节提到的 `wallpaper-runtime/mpv.exe`。
-
-打包还会下载并验证固定的 Microsoft WebView2 Evergreen 引导程序（签名及 SHA-256）。
-只固定引导程序本身；执行时它仍安装微软维护的 Evergreen Runtime。
-
-打包脚本要求源码在一个干净的 git 工作区里（它记录源码提交号）。在仓库根目录先 `git init` 并提交一次，然后：
-
-```bat
-cd native-rebuild
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\scripts\package-original-pages.ps1 ^
-  -IncludeWallpaperValidationRuntime -WallpaperValidationOnly -VerificationMode Quick -OutputDirectory <输出目录>
-```
+本轮用于体验 Dock、桌面小组件、文件收纳及静态本地壁纸。解压包不含上游安装器、账号登录、
+自动启动、自动更新、通知签名包、最小化动画或视频壁纸运行时。此构建保留原版项目及第三方署名。
+归档上游 Inno Setup 脚本仅供对照，不是 GlazeNook 的构建入口。
 
 ## 5. 重新生成音乐特效包（可选）
 

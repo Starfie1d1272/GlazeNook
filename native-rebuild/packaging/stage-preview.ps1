@@ -1,0 +1,54 @@
+param(
+    [Parameter(Mandatory = $true)][string]$OutputDirectory,
+    [switch]$Archive
+)
+$ErrorActionPreference = 'Stop'
+$native = Split-Path -Parent $PSScriptRoot
+$repo = Split-Path -Parent $native
+$build = Join-Path $repo 'build-artifacts/native-rebuild/release'
+$commit = git -C $repo rev-parse HEAD
+if ($LASTEXITCODE -ne 0 -or $commit -cnotmatch '^[a-f0-9]{40}$') { throw 'Cannot resolve build commit.' }
+if ($env:GITHUB_SHA -and $env:GITHUB_SHA -cne $commit) { throw 'Build and workflow commits differ.' }
+
+$stage = Join-Path $OutputDirectory 'GlazeNook'
+$zip = Join-Path $OutputDirectory "GlazeNook-Windows-x64-$($commit.Substring(0,12)).zip"
+if ((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $zip)) { throw 'Use a clean output directory.' }
+New-Item -ItemType Directory -Path $stage -Force | Out-Null
+foreach ($product in @('GlazeNook.exe','LumeIconHost.exe','LumeGlass.dll','LumeGlass.NOTICE',
+    'WebView2Loader.dll','WebView2-LICENSE.txt','WebView2-NOTICE.txt','ui','taskbar-runtime')) {
+    Copy-Item -LiteralPath (Join-Path $build $product) -Destination $stage -Recurse
+}
+foreach ($asset in @('fonts/GeosansLight.ttf','fonts/Ruthligos.ttf','fonts/Anurati.otf',
+    'fonts/Futurist Fixed-width.ttf','notifications/off-work-squidward.png','notifications/off-work-squidward.wav')) {
+    if (Test-Path -LiteralPath (Join-Path $stage "ui/assets/$asset")) {
+        throw "Unexpected asset in preview: $asset"
+    }
+}
+foreach ($file in @('LICENSE','THIRD-PARTY.md')) {
+    Copy-Item -LiteralPath (Join-Path $repo $file) -Destination $stage
+}
+Copy-Item -LiteralPath (Join-Path $native 'licenses') -Destination $stage -Recurse
+Copy-Item -LiteralPath (Join-Path $native 'platform/windows/widget_ui/LICENSE') -Destination (Join-Path $stage 'WidgetUI-LICENSE.txt')
+Copy-Item -LiteralPath (Join-Path $native 'platform/windows/widget_ui/SOURCES.md') -Destination (Join-Path $stage 'WidgetUI-SOURCES.md')
+
+@"
+GlazeNook | Windows x64 preview
+Source: https://github.com/Starfie1d1272/GlazeNook/tree/$commit
+
+Extract the whole GlazeNook folder, then run GlazeNook.exe.
+Requires Windows 11 x64 and Microsoft Edge WebView2 Runtime:
+https://developer.microsoft.com/microsoft-edge/webview2/#download
+
+Exit Lume from its tray menu before starting GlazeNook. Exit GlazeNook
+from its tray menu before starting Lume again or deleting the test folder.
+The two apps use separate data; GlazeNook does not import Lume settings.
+This preview supports local image wallpaper and the Windows system media controls.
+Sign-in, app updates, automatic startup, video wallpaper, and minimize animations
+are not included.
+"@ | Set-Content -LiteralPath (Join-Path $stage 'START-HERE.txt') -Encoding utf8
+
+if (!$Archive) { return }
+Compress-Archive -LiteralPath $stage -DestinationPath $zip
+$checksum = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+"$checksum *$([IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath (Join-Path $OutputDirectory 'SHA256SUMS.txt') -Encoding ascii
+Write-Output "$checksum  $zip"

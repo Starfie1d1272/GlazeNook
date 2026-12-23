@@ -1,9 +1,9 @@
 # Native clock typography
 
-Clock typography, positioning, colors, and format follow the original Welfare,
-Mond, and Inside Dream Clock.ini files. Original font files and skin provenance
-are staged under `ui/assets/fonts` and `ui/assets/sources` respectively. DirectWrite
-loads those files into a private collection, including the original OTF fonts.
+GlazeNook uses its own text layouts for the three legacy style identifiers.
+It does not package the original Rainmeter layouts or unverified font files.
+The original skin credits are retained in `ui/assets/sources`; DirectWrite
+loads the separately licensed Quicksand and Allura fonts into a private collection.
 
 The original native menus and editors are reused through the independent
 `lume-widget-ui` library in `../widget_ui`. Their source attribution and GPL license

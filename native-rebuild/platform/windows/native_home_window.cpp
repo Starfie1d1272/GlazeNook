@@ -326,9 +326,9 @@ void NativeHomeWindow::Draw(HWND window, HDC dc) {
         Text(dc, L"时间样式", styleLabel, 14, kText);
         RECT explanation{panel.left + 30, panel.top + 278, panel.right - 28, panel.top + 308};
         Text(dc, L"选择预览样式，桌面浮窗尚未接入", explanation, 12, kMuted);
-        const std::array<std::pair<const wchar_t*, ui::ClockStyle>, 3> styles = {{{L"Welfare", ui::ClockStyle::Welfare},
-                                                                                 {L"Mond", ui::ClockStyle::Mond},
-                                                                                 {L"Inside Dream", ui::ClockStyle::InsideDream}}};
+        const std::array<std::pair<const wchar_t*, ui::ClockStyle>, 3> styles = {{{L"样式一", ui::ClockStyle::Welfare},
+                                                                                 {L"样式二", ui::ClockStyle::Mond},
+                                                                                 {L"样式三", ui::ClockStyle::InsideDream}}};
         const int styleGap = 12;
         const int styleWidth = (panel.right - panel.left - 60 - styleGap * 2) / 3;
         for (int i = 0; i < 3; ++i) {
