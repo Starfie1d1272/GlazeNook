@@ -583,7 +583,7 @@ struct DesktopApplication::State {
                 if(exiting)return;
                 if(command.action==ui::WallpaperAction::Stats||command.action==ui::WallpaperAction::Like||
                     command.action==ui::WallpaperAction::EndStats) {
-                    if(!options.verification)return;
+                    if(!this->options.verification)return;
                     if(command.action!=ui::WallpaperAction::EndStats&&!wallpaper.IsOfficialId(command.id)) {
                         account.HandleWallpaper({ui::WallpaperAction::EndStats});return;
                     }
