@@ -49,6 +49,7 @@ namespace {
 std::atomic_bool openingNotificationArea = false;
 constexpr UINT IconsUpdated = WM_APP + 0x7b1, RecycleDropped = WM_APP + 0x7b5, SummonedDockDismissed = WM_APP + 0x7b6;
 constexpr UINT EdgeSummonRequested = WM_APP + 0x7b7;
+constexpr UINT DockLayoutLost = WM_APP + 0x7bb;
 constexpr UINT_PTR SettleTimer = 0x7b2, PollTimer = 0x7b3, PrepareTimer = 0x7b4;
 constexpr UINT_PTR EdgeSummonTimer = 0x7b8, EdgeLeaveTimer = 0x7ba;
 constexpr UINT_PTR MotionTimer = 0x7b9;
@@ -297,7 +298,8 @@ struct DockSession::Impl {
                 // Running entries represent windows; only explicit pins are
                 // real references the user can drag to the Recycle Bin.
                 return item.kind == dock::Kind::Pinned && QueueRecycle(slot, {item.path}, bin.path);
-            }};
+            },
+            [this] { if (helper) PostMessageW(helper, DockLayoutLost, 0, 0); }};
     }
     std::vector<DisplayMonitor> ReadScreens() const {
         return options.monitors ? options.monitors() : ConnectedDisplayMonitors();
@@ -611,7 +613,7 @@ struct DockSession::Impl {
             {"reflectionRatio", prefs.reflectionRatio}, {"reflectionTransparency", prefs.reflectionTransparency},
             {"systemTray", dock::SystemTrayAvailable && prefs.controlCenter},
             {"showNotificationArea", prefs.showNotificationArea},
-            {"replaceTaskbar",prefs.replaceTaskbar}, {"summonEnabled",prefs.summonEnabled}, {"summonShortcutCode",prefs.summonShortcutCode},
+            {"replaceTaskbar",prefs.replaceTaskbar}, {"reserveWorkArea",prefs.reserveWorkArea}, {"summonEnabled",prefs.summonEnabled}, {"summonShortcutCode",prefs.summonShortcutCode},
             {"summonMode",dock::SummonModeName(prefs.summonMode)},
             {"summonHotkeyRegistered",summonHotkeyRegistered},
             {"launchpadScale",prefs.launchpadScale},{"launchpadIconScale",prefs.launchpadIconScale},
@@ -821,6 +823,7 @@ struct DockSession::Impl {
         projected = std::move(desired);
         if (moved) ResetSummonEdge();
         auto look = Look(prefs);
+        look.reserveWorkArea = prefs.reserveWorkArea && !options.verification;
         for (std::size_t slot = 0; slot < projected.size(); ++slot) {
             look.monitor = projected[slot];
             if (!docks[slot]->Show(items, look)) {
@@ -922,10 +925,16 @@ struct DockSession::Impl {
             [&](const RECT& bounds) { return window_layer::Intersects(bounds, projected[slot].bounds); });
     }
     void ObserveFullscreenEdge(const window_layer::Context& front, bool protectDockEdge) {
-        if (!helper || !fullscreenEdgeForeground || fullscreenEdgeDismissQueued) return;
+        if (!helper || !edgeSummoned || fullscreenEdgeDismissQueued) return;
+        const bool fullscreen = FullscreenOnDisplay(front, summonedSlot);
         if (!protectDockEdge && (OwnsSummonedUi(front.foreground) || pendingMenu ||
             OwnsSummonedUi(GetCapture()) || IsTrayOverflow(front.foreground))) return;
-        if (protectDockEdge || front.foreground != fullscreenEdgeForeground || !FullscreenOnDisplay(front, summonedSlot)) {
+        // An edge summon made over a windowed app must not carry its
+        // topmost state into a newly entered fullscreen app.
+        const bool withdraw = fullscreenEdgeForeground
+            ? front.foreground != fullscreenEdgeForeground || !fullscreen
+            : fullscreen;
+        if (protectDockEdge || withdraw) {
             // The shared foreground observer is running inside a layer
             // refresh: defer Z-order changes until that refresh returns.
             fullscreenEdgeDismissQueued = PostMessageW(helper, SummonedDockDismissed, 1, 0) != FALSE;
@@ -1107,6 +1116,16 @@ struct DockSession::Impl {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
         }
         if (self && message == WM_HOTKEY && w == SummonHotkeyId) { self->BeginShortcutSummon(); return 0; }
+        if (self && message == DockLayoutLost) {
+            // A queued failure from an already recovered or removed Dock is
+            // stale. Only a currently unavailable surface withdraws takeover.
+            if (self->ready && std::any_of(self->docks.begin(), self->docks.begin() + self->projected.size(),
+                    [](const auto& dock) { return !dock->Visible(); })) {
+                self->error = "runtime";
+                self->FinishLayout(false);
+            }
+            return 0;
+        }
         if (self && message == EdgeSummonRequested) { self->BeginEdgeSummon(false); return 0; }
         if (self && message == WM_TIMER && w == EdgeSummonTimer) { self->BeginEdgeSummon(true); return 0; }
         if (self && message == WM_TIMER && w == EdgeLeaveTimer) { self->CheckEdgeLeave(); return 0; }
@@ -2133,6 +2152,8 @@ struct DockSession::Impl {
             case PageCommand::DockNotificationAreaOff: next.showNotificationArea = false; break;
             case PageCommand::DockReplaceTaskbarOn: next.replaceTaskbar = true; break;
             case PageCommand::DockReplaceTaskbarOff: next.replaceTaskbar = false; break;
+            case PageCommand::DockReserveWorkAreaOn: next.reserveWorkArea = true; break;
+            case PageCommand::DockReserveWorkAreaOff: next.reserveWorkArea = false; break;
             case PageCommand::DockSummonEnable: next.summonEnabled = true; break;
             case PageCommand::DockSummonDisable: next.summonEnabled = false; break;
             case PageCommand::DockSummonShortcutMode: next.summonMode = dock::SummonMode::Shortcut; break;

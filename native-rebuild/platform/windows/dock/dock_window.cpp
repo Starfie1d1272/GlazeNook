@@ -5,6 +5,8 @@
 #include "platform/windows/dock/dock_spring.h"
 #include "platform/windows/dock/dock_reflection.h"
 #include "platform/windows/dock/dock_desktop_layer.h"
+#include "platform/windows/dock/dock_appbar.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/dock/dock_popup_bounds.h"
 #include "platform/windows/dock/frame_clock.h"
 #include "platform/windows/widget_ui/layered_surface.h"
@@ -37,6 +39,11 @@ constexpr UINT PreviewHoverDelayMs = 500;
 constexpr UINT_PTR PreviewLeaveTimer = 0x7c4;
 constexpr UINT FrameMessage = WM_APP + 0x7c1;
 constexpr UINT PaintMessage = WM_APP + 0x7c3;
+constexpr UINT WorkAreaMessage = WM_APP + 0x7c6;
+UINT TaskbarCreatedMessage() {
+    static const UINT message = RegisterWindowMessageW(L"TaskbarCreated");
+    return message;
+}
 constexpr double MinFrameInterval = 1.0 / 90.0;
 constexpr float DragThreshold = 5, DragLift = 12, DragScale = 1.12f;
 constexpr double RecycleAbsorbSeconds = .210, RecycleSettleSeconds = .200, RecycleStillSeconds = .150;
@@ -316,6 +323,8 @@ struct DockWindow::Impl {
     LumeMaterialParameters lastMaterial{};
     FrameClock clock;
     DockDesktopLayer desktopLayer;
+    DockAppBar appBar;
+    bool positioning = false, workAreaPending = false, newExplorer = false, appBarRejected = false;
     OrganizerDropTarget dropTarget;
     Impl(HINSTANCE i, DockWindowPorts p) : instance(i), ports(std::move(p)) {}
     ~Impl() { Stop(); }
@@ -492,13 +501,23 @@ struct DockWindow::Impl {
             for (std::size_t i = 0; i < items.size(); ++i)
                 motion[Key(items[i])].offset.value = before[i] - (barLeft + layoutX[i]);
     }
-    bool Position() {
-        const auto monitor = look.monitor ? MonitorFromRect(&look.monitor->bounds, MONITOR_DEFAULTTONEAREST) :
+    bool Position(bool liveWorkArea = false) {
+        if (positioning) return false;
+        liveWorkArea = liveWorkArea || look.reserveWorkArea || appBar.Registered();
+        positioning = true;
+        struct PositionScope { bool& active; ~PositionScope() { active = false; } } scope{positioning};
+        const bool explorerChanged = std::exchange(newExplorer, false);
+        if (!look.reserveWorkArea || explorerChanged) appBar.Reset();
+        const auto monitor = look.monitor ? MonitorFromRect(&look.monitor->bounds,
+            look.reserveWorkArea ? MONITOR_DEFAULTTONULL : MONITOR_DEFAULTTONEAREST) :
             MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
         MONITORINFO info{};
         info.cbSize = sizeof(info);
-        if (!GetMonitorInfoW(monitor, &info)) return false;
-        if (look.monitor) { info.rcMonitor = look.monitor->bounds; info.rcWork = look.monitor->work; }
+        if (!monitor || !GetMonitorInfoW(monitor, &info) ||
+            (look.reserveWorkArea && look.monitor && !EqualRect(&info.rcMonitor, &look.monitor->bounds))) return false;
+        // Reserved layouts use freshly sampled work bounds, not the previous
+        // monitor snapshot, because the shell has just negotiated our strip.
+        if (look.monitor && !liveWorkArea) { info.rcMonitor = look.monitor->bounds; info.rcWork = look.monitor->work; }
         UINT dpiX = 96, dpiY = 96;
         monitorDpi = SUCCEEDED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)) && dpiX ? dpiX : 96;
         // The icon size zooms the whole Dock: every DIP below becomes larger.
@@ -522,7 +541,30 @@ struct DockWindow::Impl {
         const int along = (Vertical() ? info.rcWork.top : info.rcWork.left) +
             (look.positionMode == dock::PositionLeft ? towardCenter :
              look.positionMode == dock::PositionRight ? horizontalSpace - towardCenter : horizontalSpace / 2);
-        const LONG offset = MulDiv(look.bottomOffset, static_cast<int>(monitorDpi), 96);
+        LONG offset = MulDiv(look.bottomOffset, static_cast<int>(monitorDpi), 96);
+        if (look.reserveWorkArea) {
+            const LONG bodyDepth = std::lround(Px(BarHeight + BottomMargin));
+            const LONG screenDepth = Vertical() ? info.rcMonitor.right - info.rcMonitor.left : info.rcMonitor.bottom - info.rcMonitor.top;
+            const LONG requestedDepth = std::min(bodyDepth + offset, std::max(bodyDepth, screenDepth / 3));
+            if (const auto strip = appBar.Reserve(bar, info.rcMonitor, look.edge, requestedDepth, bodyDepth)) {
+                const LONG actualDepth = Vertical() ? strip->right - strip->left : strip->bottom - strip->top;
+                info.rcWork = DockAppBarAnchor(info.rcWork, *strip, look.edge);
+                offset = std::min(offset, actualDepth - bodyDepth);
+                appBarRejected = false;
+            } else {
+                MONITORINFO fallback{sizeof(fallback)};
+                if (GetMonitorInfoW(monitor, &fallback) && !IsRectEmpty(&fallback.rcWork)) {
+                    switch (look.edge) {
+                    case dock::Edge::Bottom: info.rcWork.bottom = fallback.rcWork.bottom; break;
+                    case dock::Edge::Top: info.rcWork.top = fallback.rcWork.top; break;
+                    case dock::Edge::Left: info.rcWork.left = fallback.rcWork.left; break;
+                    case dock::Edge::Right: info.rcWork.right = fallback.rcWork.right; break;
+                    }
+                }
+                if (!appBarRejected) diag::Log("dock", "Windows did not reserve the Dock work area");
+                appBarRejected = true;
+            }
+        } else appBarRejected = false;
         switch (look.edge) {
         case dock::Edge::Top:
             overlayOrigin = {along, std::min(info.rcWork.top + offset, std::max(info.rcWork.top, info.rcWork.bottom - height)) - flippedDepth};
@@ -544,6 +586,20 @@ struct DockWindow::Impl {
         SetPropW(bar, stage, icons);
         RemovePropW(bar, previousStage);
         return barCanvas->Finish(barBitmap) && barSurface.Upload(barBitmap);
+    }
+    void RequestWorkAreaLayout() {
+        if (icons && !positioning && !workAreaPending)
+            workAreaPending = PostMessageW(icons, WorkAreaMessage, 0, 0) != FALSE;
+    }
+    void RelayoutWorkArea() {
+        if (positioning || !visible) return;
+        if (!Position(true) || !Paint()) { LoseLayout(); return; }
+        RestackVisible();
+    }
+    void LoseLayout(bool report = true) {
+        const bool wasVisible = std::exchange(visible, false);
+        appBar.Reset();
+        if (report && wasVisible && ports.layoutLost) ports.layoutLost();
     }
     void RestackVisible() {
         if (!icons || !bar || !visible) return;
@@ -618,7 +674,7 @@ struct DockWindow::Impl {
         if (!Position()) {
             // Let the session retry if a monitor/D2D transition temporarily
             // prevents the new surface from being prepared.
-            visible = false;
+            LoseLayout();
             return false;
         }
         const float newOrigin = AlongOrigin();
@@ -639,7 +695,7 @@ struct DockWindow::Impl {
             // A transient D2D/layered-window failure must not leave a
             // logically-running but unrendered Dock that future refreshes
             // would incorrectly skip.
-            visible = false;
+            LoseLayout();
             return false;
         }
         RestackVisible();
@@ -713,7 +769,7 @@ struct DockWindow::Impl {
                 it = it->second.first.expired() ? mirrors.erase(it) : std::next(it);
         }
         if (!iconCanvas->Begin(Vertical() ? SurfaceDepth : overlayWidth, Vertical() ? overlayWidth : SurfaceDepth, dpi)) {
-            visible = false; return false;
+            LoseLayout(); return false;
         }
         // A near-transparent body over the bar keeps it hit-testable; the
         // headroom stays fully transparent and passes clicks through.
@@ -730,7 +786,7 @@ struct DockWindow::Impl {
         const auto barRect = ScreenRect(body);
         const POINT barOrigin{barRect.left, barRect.top};
         const SIZE barSize{std::lround(Px(body.width)), std::lround(Px(body.height))};
-        if (!barSurface.Compose(bar, barOrigin, barSize)) { visible = false; return false; }
+        if (!barSurface.Compose(bar, barOrigin, barSize)) { LoseLayout(); return false; }
         UpdateThumbnails(barOrigin);
         std::size_t labelled = None;
         for (const auto i : order) {
@@ -743,9 +799,10 @@ struct DockWindow::Impl {
         if (labelled != None && previewIndex == None) DrawLabel(labelled);
         if (dragged != None) PaintGhost();
         if (!iconCanvas->Finish(iconBitmap) || !iconSurface.Present(icons, iconBitmap, &overlayOrigin)) {
-            visible = false;
+            LoseLayout();
             return false;
         }
+        appBar.LayoutPresented();
         PublishSlots();
         if (look.transparent || look.acrylic || desktopLayer.Covered()) return true;  // "无": no glass under the icons
         LumeMaterialParameters p;
@@ -1597,8 +1654,8 @@ struct DockWindow::Impl {
         return ports.drop && ports.drop(paths, slot);
     }
     void Stop() {
-        visible = false;
-        paintPending=false;
+        LoseLayout(false);
+        paintPending=workAreaPending=newExplorer=false;
         desktopLayer.Stop();
         dragged = pressed = hover = gapSlot = None;
         collectTarget = discardTarget = None; dropCollection.clear();
@@ -1643,6 +1700,17 @@ struct DockWindow::Impl {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
         }
         if (!self) return DefWindowProcW(hwnd, message, w, l);
+        if (hwnd == self->bar && message == DockAppBar::Notification) {
+            if (w == ABN_POSCHANGED || w == ABN_STATECHANGE) self->RequestWorkAreaLayout();
+            else if (w == ABN_FULLSCREENAPP && self->icons)
+                PostMessageW(self->icons, DockDesktopLayer::Message, 0, 0);
+            return 0;
+        }
+        if (hwnd == self->bar && message && message == TaskbarCreatedMessage() && self->look.reserveWorkArea) {
+            self->newExplorer = true;
+            self->RequestWorkAreaLayout();
+            return 0;
+        }
         if (message == WM_NCDESTROY) { ForgetAcrylicWindow(hwnd); SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0); return DefWindowProcW(hwnd, message, w, l); }
         if (message == WM_MOUSEACTIVATE) {
             // A click on the Dock moves on from a widget lifted over an application.
@@ -1702,6 +1770,10 @@ struct DockWindow::Impl {
             return 0;
         }
         switch (message) {
+        case WorkAreaMessage:
+            self->workAreaPending = false;
+            self->RelayoutWorkArea();
+            return 0;
         case WM_TIMER:
             if (w == PreviewTimer) {
                 KillTimer(hwnd, PreviewTimer);
@@ -1849,8 +1921,8 @@ struct DockWindow::Impl {
             }
             if (w==SPI_SETDESKWALLPAPER && self->look.acrylic) InvalidateAcrylicWallpaper();
             if (w == SPI_SETWORKAREA && self->visible) {
-                if (!self->Position()) { self->visible = false; break; }
-                if (self->Paint()) self->RestackVisible();
+                if (self->look.reserveWorkArea) self->RequestWorkAreaLayout();
+                else self->RelayoutWorkArea();
             }
             break;
         }

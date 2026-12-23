@@ -29,6 +29,7 @@ struct DockAppearance {
     int iconSpacing = dock::DefaultIconSpacing;
     std::optional<DisplayMonitor> monitor;
     bool animation = false;
+    bool reserveWorkArea = false;
 };
 struct DockSystemTrayStatus {
     std::wstring time;
@@ -71,6 +72,7 @@ struct DockWindowPorts {
     bool publishSlots = true;
     // Queue an internal drop onto the bin. Completion arrives on the Dock UI thread.
     std::function<bool(const dock::Item& source, const dock::Item& bin)> recycleItem;
+    std::function<void()> layoutLost;
 };
 // The Dock: a glass bar at desktop level, positioned in the primary work
 // area (bottom-centre by default), with a transparent icon layer above it so icons can magnify past the

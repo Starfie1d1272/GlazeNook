@@ -220,6 +220,7 @@ bool Encode(const Preferences& value, std::string& output) {
         if (!value.screenIdentity.empty()) text["screenIdentity"] = value.screenIdentity;
         if (!value.showNotificationArea) text["showNotificationArea"] = false;
         if (value.replaceTaskbar) text["replaceTaskbar"] = true;
+        if (value.reserveWorkArea) text["reserveWorkArea"] = true;
         auto encoded = text.dump();
         if (encoded.size() > MaxPreferencesBytes) return false;
         output = std::move(encoded);
@@ -247,6 +248,7 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         optional += json.contains("summonMode") ? 1 : 0;
         optional += json.contains("showNotificationArea") ? 1 : 0;
         optional += json.contains("replaceTaskbar") ? 1 : 0;
+        optional += json.contains("reserveWorkArea") ? 1 : 0;
         for (const auto* key : {"transparent", "acrylic", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview", "animation", "animateRestore", "animateLaunch", "animateClose", "launchpadEnabled", "summonEnabled", "summonShortcutCode", "iconScale", "position", "positionMode", "positionOffset", "bottomOffset", "iconSpacing","launchpadScale","launchpadIconScale",
                                 "screen", "screenIdentity", "lumeVisible", "lumePosition", "reflectionRatio", "reflectionTransparency"})
             optional += json.contains(key) ? 1 : 0;
@@ -269,6 +271,10 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         if (json.contains("replaceTaskbar")) {
             if (!json.at("replaceTaskbar").is_boolean()) return false;
             value.replaceTaskbar = json.at("replaceTaskbar").get<bool>();
+        }
+        if (json.contains("reserveWorkArea")) {
+            if (!json.at("reserveWorkArea").is_boolean()) return false;
+            value.reserveWorkArea = json.at("reserveWorkArea").get<bool>();
         }
         if (json.contains("animation")) value.animation = json.at("animation").get<bool>();
         if (json.contains("animateRestore")) value.animateRestore = json.at("animateRestore").get<bool>();

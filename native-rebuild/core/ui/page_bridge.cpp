@@ -475,6 +475,8 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         {L"v1|dock|showNotificationArea|false", PageCommand::DockNotificationAreaOff},
         {L"v1|dock|replaceTaskbar|true", PageCommand::DockReplaceTaskbarOn},
         {L"v1|dock|replaceTaskbar|false", PageCommand::DockReplaceTaskbarOff},
+        {L"v1|dock|reserveWorkArea|true", PageCommand::DockReserveWorkAreaOn},
+        {L"v1|dock|reserveWorkArea|false", PageCommand::DockReserveWorkAreaOff},
         {L"v1|dock|summonEnabled|true", PageCommand::DockSummonEnable},
         {L"v1|dock|summonEnabled|false", PageCommand::DockSummonDisable},
         {L"v1|dock|summonMode|shortcut", PageCommand::DockSummonShortcutMode},
