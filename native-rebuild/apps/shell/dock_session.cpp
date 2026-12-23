@@ -190,6 +190,8 @@ struct DockSession::Impl {
         }
         return scope;
     }()};
+    const bool animationAvailable = animation.Available();
+    bool AnimationEnabled() const { return animationAvailable && prefs.animation; }
     Notify notify;
     std::function<void()> openManager, openSettings;
     std::function<bool()> managerVisible;
@@ -412,7 +414,7 @@ struct DockSession::Impl {
         };
         p.icon = [this](const std::string& path) { return icons.Find(OrganizerWide(path)); };
         p.open = [this](const dock::Entry& entry) {
-            if (prefs.animation) {
+            if (AnimationEnabled()) {
                 const auto key = dock::CollectionKey(popupId);
                 const auto group = std::find_if(items.begin(), items.end(), [&](const auto& item) { return item.path == key; });
                 if (group != items.end()) {
@@ -608,7 +610,7 @@ struct DockSession::Impl {
             {"missingIcons",missingIcons}, {"iconCachePaths",icons.CachedPaths()},
             {"material", prefs.transparent ? "none" : prefs.acrylic ? "acrylic" : prefs.frosted ? "frosted-glass" : "liquid-glass"},
             {"reflection", prefs.reflection}, {"showRunning", prefs.showRunning}, {"runningPreview", prefs.runningPreview},
-            {"animation",prefs.animation},{"animateRestore",prefs.animateRestore},{"animateLaunch",prefs.animateLaunch},
+            {"animationAvailable",animationAvailable},{"animation",AnimationEnabled()},{"animateRestore",prefs.animateRestore},{"animateLaunch",prefs.animateLaunch},
             {"animateClose",prefs.animateClose},{"animationDuration",prefs.animationDuration}, {"iconScale", prefs.iconScale},
             {"reflectionRatio", prefs.reflectionRatio}, {"reflectionTransparency", prefs.reflectionTransparency},
             {"systemTray", dock::SystemTrayAvailable && prefs.controlCenter},
@@ -721,7 +723,7 @@ struct DockSession::Impl {
         targets.clear();
         for (const auto& path : prefs.pinned) targets.push_back(dock_sources::ShortcutIdentity(path));
         collectionTargets.clear();
-        if (!prefs.animation) return;
+        if (!AnimationEnabled()) return;
         for (const auto& id : prefs.dockCollections) {
             const auto* group = dock::FindCollection(prefs, id);
             if (!group) continue;
@@ -819,7 +821,9 @@ struct DockSession::Impl {
         const bool managerOpen = managerVisible && managerVisible();
         if (managerOpen && options.managerWindow && !lumePath.empty())
             running.push_back({lumePath, "Lume", false, reinterpret_cast<std::uint64_t>(options.managerWindow())});
-        auto next = dock::DockItemsFor(prefs, ResolveRunningTargets(running), running, pathKey, lumePath, managerOpen, collectionTargets);
+        auto effectivePrefs = prefs;
+        effectivePrefs.animation = AnimationEnabled();
+        auto next = dock::DockItemsFor(effectivePrefs, ResolveRunningTargets(running), running, pathKey, lumePath, managerOpen, collectionTargets);
         for (auto& item : next)
             if (item.kind == dock::Kind::Lume) item.running = managerOpen;
         // Explorer can hide one of the two layered Dock windows while
@@ -839,6 +843,7 @@ struct DockSession::Impl {
         projected = std::move(desired);
         if (moved) ResetSummonEdge();
         auto look = Look(prefs);
+        look.animation = AnimationEnabled();
         look.reserveWorkArea = prefs.reserveWorkArea && !options.verification;
         for (std::size_t slot = 0; slot < projected.size(); ++slot) {
             look.monitor = projected[slot];
@@ -1213,7 +1218,7 @@ struct DockSession::Impl {
             launchpad.Stop();
         }
         if (!ActiveDock().Visible()) return false;
-        if (restoring && value.animation && !gameIdle) {
+        if (restoring && animationAvailable && value.animation && !gameIdle) {
             motionAttempts = 0;
             BeginMotionStart();
             return true;
@@ -1222,7 +1227,7 @@ struct DockSession::Impl {
     }
     minimize_animation::Preferences MotionSettings(const dock::Preferences& value) const {
         minimize_animation::Preferences motion;
-        motion.enabled = value.enabled && value.animation && !gameIdle;
+        motion.enabled = value.enabled && animationAvailable && value.animation && !gameIdle;
         motion.dockOnly = true;
         motion.durationMs = value.animationDuration;
         motion.restore = value.animateRestore;
@@ -1235,7 +1240,7 @@ struct DockSession::Impl {
     // window creation and icon delivery on the UI thread independent of it.
     // Only the worker touches animation until its future has been collected.
     void BeginMotionStart() {
-        if (!Running() || !prefs.animation || gameIdle || stopped || !helper || motionStart.valid()) return;
+        if (!Running() || !AnimationEnabled() || gameIdle || stopped || !helper || motionStart.valid()) return;
         ++motionAttempts;
         try {
             motionStart = std::async(std::launch::async, [this, motion = MotionSettings(prefs)] {
@@ -1296,7 +1301,7 @@ struct DockSession::Impl {
             Refresh(true);
         }
         if (dock::IsEdgeSummon(prefs.summonMode)) UpdateSummonTriggers(true);
-        if (!idle && prefs.animation) { motionAttempts = 0; BeginMotionStart(); }
+        if (!idle && AnimationEnabled()) { motionAttempts = 0; BeginMotionStart(); }
         else animation.Configure(MotionSettings(prefs));
     }
     void CancelRestore() {
@@ -1479,7 +1484,7 @@ struct DockSession::Impl {
             const auto target = !item.runningProgram.empty() ? item.runningProgram :
                 !item.target.empty() ? item.target : item.path;
             ActiveDock().RecordAppClick(index, target);
-            if (!dock_sources::ActivateProgram(target, prefs.animation, item.appId)) {
+            if (!dock_sources::ActivateProgram(target, AnimationEnabled(), item.appId)) {
                 // Do not launch a second copy while the legacy pin is being
                 // resolved against the registered default shortcut.
                 if (item.appId.empty() && resolvingDefaultIds.valid() && defaultIdPaths.count(pathKey(item.path))) {
@@ -1498,13 +1503,13 @@ struct DockSession::Impl {
             // A running entry only switches windows. A stale entry or a focus
             // refusal must never start another instance.
             if (IsLumePath(item.path)) { if (openManager) openManager(); }
-            else dock_sources::ActivateProgram(item.path, prefs.animation, item.appId);
+            else dock_sources::ActivateProgram(item.path, AnimationEnabled(), item.appId);
             SetTimer(helper, SettleTimer, 600, nullptr);
             return;
         case dock::Kind::Window:
             launchpad.Hide();
             ActiveDock().RecordAppClick(index, item.path);
-            dock_sources::ActivateWindow(item.window,prefs.animation);
+            dock_sources::ActivateWindow(item.window,AnimationEnabled());
             SetTimer(helper, SettleTimer, 40, nullptr);
             return;
         case dock::Kind::Separator: return;

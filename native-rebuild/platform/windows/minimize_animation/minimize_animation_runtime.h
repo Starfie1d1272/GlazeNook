@@ -43,6 +43,8 @@ public:
     ~MinimizeAnimationRuntime();
     MinimizeAnimationRuntime(const MinimizeAnimationRuntime&) = delete;
     MinimizeAnimationRuntime& operator=(const MinimizeAnimationRuntime&) = delete;
+    // Static package capability; does not start the optional runtime.
+    bool Available() const;
     bool Start(const minimize_animation::Preferences&);
     bool Configure(const minimize_animation::Preferences&);
     bool Stop();

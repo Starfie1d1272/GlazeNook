@@ -95,6 +95,22 @@ bool IsX64System() {
     SYSTEM_INFO info{}; GetNativeSystemInfo(&info);
     return info.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_AMD64;
 }
+std::vector<unsigned> Architectures(const MinimizeAnimationScope& scope) {
+    if (!scope.threadId && scope.requireBothArchitectures && IsX64System()) return {64,32};
+    return {NativeBits};
+}
+bool HostsAvailable(const MinimizeAnimationScope& scope) {
+    const auto architectures = Architectures(scope);
+    for (const auto bits:architectures) {
+        for (const auto* extension:{L".exe",L".dll"}) {
+            const std::wstring stem=extension==std::wstring(L".exe")?L"LumeMinimizeHost":L"LumeMinimizeHook";
+            const auto path=std::filesystem::path(scope.directory)/(stem+std::to_wstring(bits)+extension);
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(path,ec)) return false;
+        }
+    }
+    return true;
+}
 }
 struct MinimizeAnimationRuntime::Impl {
     Impl(MinimizeAnimationScope value,MinimizeAnimationTimings limits,MinimizeAnimationProcessApi calls)
@@ -229,6 +245,7 @@ MinimizeAnimationRuntime::MinimizeAnimationRuntime(MinimizeAnimationScope scope,
     MinimizeAnimationTimings timings,MinimizeAnimationProcessApi api)
     : impl_(std::make_unique<Impl>(std::move(scope),timings,api)) {}
 MinimizeAnimationRuntime::~MinimizeAnimationRuntime() = default;
+bool MinimizeAnimationRuntime::Available() const { return HostsAvailable(impl_->scope); }
 bool MinimizeAnimationRuntime::Start(const minimize_animation::Preferences& p) {
     if (!minimize_animation::Valid(p) || !p.enabled)
         return impl_->Fail(MinimizeAnimationError::InvalidSettings);
@@ -250,19 +267,8 @@ bool MinimizeAnimationRuntime::Start(const minimize_animation::Preferences& p) {
         if (thread) CloseHandle(thread);
         if (!valid) return impl_->Fail(MinimizeAnimationError::InvalidSettings,ERROR_INVALID_PARAMETER);
     }
-    std::vector<unsigned> architectures{NativeBits};
-    if (!impl_->scope.threadId && impl_->scope.requireBothArchitectures && IsX64System())
-        architectures={64,32};
-    for (const auto bits:architectures) {
-        for (const auto* extension:{L".exe",L".dll"}) {
-            const std::wstring stem=extension==std::wstring(L".exe")?L"LumeMinimizeHost":L"LumeMinimizeHook";
-            const auto path=std::filesystem::path(impl_->scope.directory)/
-                (stem+std::to_wstring(bits)+extension);
-            std::error_code ec;
-            if (!std::filesystem::is_regular_file(path,ec))
-                return impl_->Fail(MinimizeAnimationError::MissingHost,ERROR_FILE_NOT_FOUND);
-        }
-    }
+    if (!Available()) return impl_->Fail(MinimizeAnimationError::MissingHost,ERROR_FILE_NOT_FOUND);
+    const auto architectures = Architectures(impl_->scope);
     for (const auto bits:architectures) if (!impl_->StartOne(bits,p)) {
         const auto error=impl_->last;
         if (impl_->Stop()) impl_->last=error;

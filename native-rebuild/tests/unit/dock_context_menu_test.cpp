@@ -309,8 +309,8 @@ void RunningAreaScenario() {
           hidden.front().kind == dock::Kind::Launchpad && hidden.back().kind == dock::Kind::SystemTray,
           "fixed applications, fixed Lume, launchpad and control center stay visible");
     Check(disabled.value("visibleItems", std::size_t{0}) == hidden.size() &&
-          initial.value("visibleItems", std::size_t{0}) > hidden.size(),
-          "real Dock item projection removes the manager running entry immediately");
+          initial.value("visibleItems", std::size_t{0}) >= hidden.size(),
+          "real Dock projection retains the fixed manager without a duplicate running entry");
     const auto clickSystem = [&](const std::vector<dock::Item>& projection, dock::Kind kind) {
         const auto item = std::find_if(projection.begin(), projection.end(), [=](const auto& i) { return i.kind == kind; });
         Check(item != projection.end(), "expected system icon is visible");
