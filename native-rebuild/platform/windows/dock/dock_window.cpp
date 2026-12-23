@@ -599,6 +599,7 @@ struct DockWindow::Impl {
     void LoseLayout(bool report = true) {
         const bool wasVisible = std::exchange(visible, false);
         appBar.Reset();
+        HidePreview();
         if (report && wasVisible && ports.layoutLost) ports.layoutLost();
     }
     void RestackVisible() {
@@ -1001,7 +1002,10 @@ struct DockWindow::Impl {
         previewLeaving = false;
         ReleasePreviewCards();
         previewWindows.clear();
-        if (preview) ShowWindow(preview, SW_HIDE);
+        if (preview) {
+            window_layer::WantHidden(preview);
+            ShowWindow(preview, SW_HIDE);
+        }
     }
     std::uint64_t PreviewHit(POINT point) const {
         for (const auto& card : previewCards)
@@ -1028,10 +1032,13 @@ struct DockWindow::Impl {
         if (!preview) {
             if (!Register(PreviewClass)) return;
             // Accept input: WS_EX_TRANSPARENT would send preview clicks through.
-            preview = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+            preview = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 PreviewClass, L"Lume Dock 窗口预览", WS_POPUP, 0, 0, 1, 1, icons, nullptr, instance, this);
             if (!preview) return;
-            window_layer::Register(preview,window_layer::Kind::Popup,icons);
+            if (!window_layer::Register(preview, window_layer::Kind::DockPreview, icons)) {
+                DestroyWindow(std::exchange(preview, nullptr));
+                return;
+            }
             previewCanvas = std::make_unique<WidgetCanvas>();
         }
         previewIndex = index;
@@ -1130,15 +1137,17 @@ struct DockWindow::Impl {
         previewOrigin = DockPopupOrigin(space, anchorRect, look.edge, w, h);
         if (!previewSurface.Upload(previewBitmap)) { HidePreview(); return; }
         if (opening) {
+            window_layer::Refresh();
             window_layer::SetFullscreenBypass(preview, desktopLayer.FullscreenBypass());
             if (!reducedMotion) previewSlideStart = AnimationSeconds();
         }
         PresentPreviewFrame();
         if (previewIndex == None) return;
-        if (opening) {
-            const bool summoned = desktopLayer.Summoned();
-            SetWindowPos(preview, summoned ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+        if (opening && (!SetWindowPos(preview, HWND_TOPMOST, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW) ||
+                !IsWindowVisible(preview))) {
+            HidePreview();
+            return;
         }
         if (previewSlideStart) Animate();
     }
@@ -1731,6 +1740,9 @@ struct DockWindow::Impl {
         }
         if (hwnd == self->preview) {
             switch (message) {
+            case WM_CANCELMODE:
+                self->HidePreview();
+                return 0;
             case WM_MOUSEMOVE: {
                 KillTimer(self->icons, PreviewLeaveTimer);
                 self->previewLeaving = false;
@@ -1900,8 +1912,9 @@ struct DockWindow::Impl {
         case WM_DISPLAYCHANGE:
         case WM_DPICHANGED:
             if (self->visible) {
+                self->HidePreview();
                 if (!self->Position()) {
-                    self->visible = false;
+                    self->LoseLayout();
                     return message == WM_DPICHANGED ? 0 : DefWindowProcW(hwnd, message, w, l);
                 }
                 self->Layout();
@@ -1962,10 +1975,7 @@ void DockWindow::RestoreDesktopLayer() {
     const bool wasSummoned = impl_->desktopLayer.Summoned();
     if (wasSummoned) {
         impl_->ResetMaterial();
-        if (impl_->preview) {
-            impl_->HidePreview();
-            window_layer::SetFullscreenBypass(impl_->preview, false);
-        }
+        impl_->HidePreview();
     }
     impl_->desktopLayer.Restore();
     if (wasSummoned) impl_->Paint();

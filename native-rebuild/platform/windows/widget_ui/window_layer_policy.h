@@ -13,7 +13,8 @@
 #include <vector>
 
 namespace lume::platform::windows::window_layer {
-enum class Kind { Desktop, Popup, Editor, ExplicitTool, Island };
+enum class Kind { Desktop, Popup, Editor, ExplicitTool, Island, DockPreview };
+inline bool TransientPopup(Kind kind) { return kind == Kind::Popup || kind == Kind::DockPreview; }
 struct Context {
     HWND foreground = nullptr;
     bool foreignForeground = false;
@@ -135,6 +136,7 @@ struct Entry {
     bool aboveApplications = false, hideFullscreen = true;
     bool contentOccluded = false;
     bool fullscreenBypass = false;
+    HWND previewForeground = nullptr;
 };
 inline thread_local std::unordered_map<HWND, Entry> windows;
 inline const Entry* IslandPolicy(const Entry& entry) {
@@ -149,7 +151,7 @@ inline const Entry* IslandPolicy(const Entry& entry) {
 }
 inline bool Overlay(const Entry& entry) {
     const auto* island=IslandPolicy(entry);
-    return island && island->aboveApplications;
+    return entry.kind == Kind::DockPreview || (island && island->aboveApplications);
 }
 inline bool Suppressed(HWND window) {
     return window && GetPropW(window, lume::window_ids::LayerSuppressedProp) != nullptr;
@@ -168,7 +170,9 @@ inline bool WantsDesktop(HWND window) {
 // Explorer minimizing/hiding a still-enabled resident surface during Win+D.
 inline void WantHidden(HWND window) {
     const auto found = windows.find(window);
-    if (found != windows.end()) found->second.wanted = false;
+    if (found == windows.end()) return;
+    found->second.wanted = false;
+    if (found->second.kind == Kind::DockPreview) found->second.fullscreenBypass = false;
 }
 inline void RestoreDesktop(HWND window) {
     const auto found = windows.find(window);
@@ -183,12 +187,20 @@ inline void RestoreDesktop(HWND window) {
 inline bool DesktopFamily(HWND window) {
     const auto role=reinterpret_cast<ULONG_PTR>(GetPropW(window,lume::window_ids::LayerRoleProp));
     return role==static_cast<ULONG_PTR>(Kind::Desktop)+1 || role==static_cast<ULONG_PTR>(Kind::Popup)+1 ||
-        role==static_cast<ULONG_PTR>(Kind::Island)+1;
+        role==static_cast<ULONG_PTR>(Kind::Island)+1 || role==static_cast<ULONG_PTR>(Kind::DockPreview)+1;
 }
 inline bool Blocked(HWND window, const Entry& entry, const Context& state, const RECT* proposed = nullptr) {
-    if (!enabled || entry.kind == Kind::ExplicitTool || entry.fullscreenBypass) return false;
+    if (!enabled || entry.kind == Kind::ExplicitTool) return false;
+    if (entry.kind == Kind::DockPreview) {
+        if (!entry.wanted) return false;
+        // Preview is tied to the application that was in front on hover.
+        // Keep the game guard even when general widget hiding is disabled.
+        if (entry.previewForeground != state.foreground || state.exclusive || state.allDisplays) return true;
+        if (!entry.fullscreenBypass && (balancedPolicyIdle || !state.fullscreen.empty())) return true;
+    }
+    if (entry.fullscreenBypass) return false;
     if (entry.owner && (!IsWindow(entry.owner) || Suppressed(entry.owner))) return true;
-    if (entry.owner && entry.kind == Kind::Popup && !IsWindowVisible(entry.owner)) return true;
+    if (entry.owner && TransientPopup(entry.kind) && !IsWindowVisible(entry.owner)) return true;
     RECT bounds{}; if(proposed)bounds=*proposed;else GetWindowRect(window, &bounds);
     if (IsRectEmpty(&bounds) && entry.owner) GetWindowRect(entry.owner, &bounds);
     const auto* island=IslandPolicy(entry);
@@ -251,10 +263,10 @@ inline void Apply(HWND window) {
     const bool wasApplying = applying; applying = true;
     if (blocked) {
         SetPropW(window, lume::window_ids::LayerSuppressedProp, reinterpret_cast<HANDLE>(1));
-        if (previous.kind == Kind::Popup) {
+        if (TransientPopup(previous.kind)) {
             found->second.wanted = false;
         }
-        if (previous.kind == Kind::Popup || previous.kind == Kind::Desktop || previous.kind == Kind::Island)
+        if (TransientPopup(previous.kind) || previous.kind == Kind::Desktop || previous.kind == Kind::Island)
             SendMessageW(window, WM_CANCELMODE, 0, 0);
         if (GetCapture() == window) ReleaseCapture();
         if (IsWindow(window)) ShowWindow(window, SW_HIDE);
@@ -329,12 +341,15 @@ inline LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l,
             if (position->flags & SWP_SHOWWINDOW) {
                 found->second.wanted = true;
                 if (enabled) context = ReadContext();
+                if (found->second.kind == Kind::DockPreview) found->second.previewForeground = context.foreground;
             }
             RECT proposed{};GetWindowRect(window,&proposed);
             const LONG width=proposed.right-proposed.left,height=proposed.bottom-proposed.top;
             if(!(position->flags&SWP_NOMOVE)){proposed.left=position->x;proposed.top=position->y;proposed.right=proposed.left+width;proposed.bottom=proposed.top+height;}
             if(!(position->flags&SWP_NOSIZE)){proposed.right=proposed.left+position->cx;proposed.bottom=proposed.top+position->cy;}
             if (Blocked(window, found->second, context,&proposed)) {
+                // The Dock preview needs Apply's WM_CANCELMODE to release
+                // thumbnails when an in-progress placement is suppressed.
                 if(found->second.kind==Kind::Popup)found->second.wanted=false;
                 SetPropW(window, lume::window_ids::LayerSuppressedProp, reinterpret_cast<HANDLE>(1));
                 position->flags = (position->flags & ~SWP_SHOWWINDOW) | SWP_HIDEWINDOW | SWP_NOACTIVATE;
@@ -391,7 +406,7 @@ inline void ConfigureIsland(HWND window,bool aboveApplications,bool hideFullscre
 inline bool SetFullscreenBypass(HWND window,bool bypass) {
     const auto found=windows.find(window);
     if(found==windows.end())return false;
-    if(found->second.kind==Kind::Popup) {
+    if(TransientPopup(found->second.kind)) {
         const auto owner=windows.find(found->second.owner);
         if(bypass&&(owner==windows.end()||!owner->second.fullscreenBypass))return false;
     } else if(found->second.kind!=Kind::Desktop)return false;

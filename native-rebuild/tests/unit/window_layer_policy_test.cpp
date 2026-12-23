@@ -108,6 +108,44 @@ void PopupContentOcclusion(){
           "uncovered desktop content resumes when the foreground no longer covers it");
     Stop();contextReader={};DestroyWindow(widget);
 }
+void DockPreviewScenario(){
+    using namespace window_layer;
+    constexpr DWORD popupStyle=WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE;
+    constexpr UINT show=SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_SHOWWINDOW;
+    const HWND dock=Make(L"LumeNativeDockPreviewOwner",{30,500,770,580});
+    const HWND app=Make(L"LumeDockPreviewApp",{0,0,800,490},0);
+    const HWND preview=Make(L"LumeDockPreviewFixture",{40,280,250,480},popupStyle,dock,WS_POPUP);
+    const HWND menu=Make(L"LumeDockPreviewMenu",{40,280,250,480},popupStyle,dock,WS_POPUP);
+    Context next;next.foreground=app;next.foreignForeground=true;
+    contextReader=[&]{return next;}; applicationCeiling=[&]{return app;};
+    Check(Register(dock,Kind::Desktop)&&Register(preview,Kind::DockPreview,dock)&&Register(menu,Kind::Popup,dock),
+          "register Dock preview and ordinary popup fixtures");
+    Start(false); // Match the real shell even when general fullscreen hiding is disabled.
+    const auto topmost=[](HWND window){return (GetWindowLongPtrW(window,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;};
+    const auto foreground=GetForegroundWindow();
+    SetWindowPos(menu,HWND_TOPMOST,0,0,0,0,show);
+    SetWindowPos(preview,HWND_TOPMOST,0,0,0,0,show);
+    Check(IsWindowVisible(preview)&&desktop_level::Above(preview,app)&&topmost(preview)&&
+          !topmost(menu)&&!topmost(dock)&&GetForegroundWindow()==foreground,
+          "only the hover preview rises above the application without activation or moving its Dock owner");
+
+    next.foreground=dock;Refresh();Pump();
+    next.foreground=app;Refresh();Pump();
+    Check(!IsWindowVisible(preview),"switching foreground ends the preview and switching back does not revive it");
+
+    next.fullscreen={{0,0,800,600}};Refresh();
+    SetWindowPos(preview,HWND_TOPMOST,0,0,0,0,show);
+    Check(!IsWindowVisible(preview),"preview cannot independently pop over fullscreen");
+    Check(SetFullscreenBypass(dock,true)&&SetFullscreenBypass(preview,true),
+          "preview can follow the explicitly summoned same-owner Dock");
+    SetWindowPos(preview,HWND_TOPMOST,0,0,0,0,show);
+    Check(IsWindowVisible(preview),"ordinary fullscreen preview works after explicit Dock summon");
+    next.exclusive=true;Refresh();Pump();
+    Check(!IsWindowVisible(preview),"exclusive mode hides preview even after explicit summon");
+
+    Stop();contextReader={};applicationCeiling={};
+    for(HWND window:{menu,preview,app,dock})DestroyWindow(window);
+}
 void DesktopPeekScenario(){
     using namespace window_layer;
     HWND desktop=Make(L"LumeNativeDesktopPeekRoot",{30,30,230,200});
@@ -621,7 +659,7 @@ int main(){
     wchar_t name[80]{};swprintf_s(name,L"LumeLayerPolicy-%lu",GetCurrentProcessId());
     HDESK desktop=CreateDesktopW(name,nullptr,nullptr,0,GENERIC_ALL,nullptr);
     if(!desktop)return 2;
-    std::thread test([&]{if(!SetThreadDesktop(desktop)){++failures;return;}BalancedGames();FullscreenProtectionDisabled();PopupContentOcclusion();DesktopPeekScenario();BlockedMaterialRestackScenario();ShellTransitionScenario();MaximizedWorkAreaTransitionScenario();FullscreenInputReleaseScenario();Scenario();DesktopRestoreScenario();DesktopMenuScenario();ImmediateRestackScenario();});test.join();CloseDesktop(desktop);
+    std::thread test([&]{if(!SetThreadDesktop(desktop)){++failures;return;}BalancedGames();FullscreenProtectionDisabled();PopupContentOcclusion();DockPreviewScenario();DesktopPeekScenario();BlockedMaterialRestackScenario();ShellTransitionScenario();MaximizedWorkAreaTransitionScenario();FullscreenInputReleaseScenario();Scenario();DesktopRestoreScenario();DesktopMenuScenario();ImmediateRestackScenario();});test.join();CloseDesktop(desktop);
     if(!failures)std::puts("PASS isolated display policy: fullscreen, multimonitor, families, late callbacks and application ceilings");
     return failures?1:0;
 }
