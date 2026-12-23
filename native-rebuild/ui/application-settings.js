@@ -42,7 +42,7 @@ const text={
     'data-directory-conflict':'目标目录已有同名数据，请选择空文件夹。',
     'data-directory-save':'无法保存目录更改，请重试。',
     'data-move':'数据迁移失败，仍在使用原目录。请重新选择文件夹。',
-    wallpaperFolder:'壁纸下载目录',wallpaperFolderDescription:'下次启动 GlazeNook 后，新下载的壁纸会保存到这里，已有壁纸不会移动。',
+    wallpaperFolder:'本地壁纸目录',wallpaperFolderDescription:'本地导入的图片保存在这里。',
     changeFolder:'更改…',
     autostartDescription:'登录 Windows 后自动启动 GlazeNook。',version:'版本',preview:'预览版',checkUpdate:'检查更新',
     downloadUpdate:'下载并安装',installUpdate:'立即安装',loading:'正在读取设置...',saving:'正在保存...',
@@ -96,7 +96,7 @@ const text={
     'data-directory-conflict':'The destination already contains data with the same name. Choose an empty folder.',
     'data-directory-save':'Could not save the folder change. Please try again.',
     'data-move':'The move failed. GlazeNook is still using the original folder. Please choose a folder again.',
-    wallpaperFolder:'Wallpaper folder',wallpaperFolderDescription:'After you restart Lume, new wallpapers will download here. Existing wallpapers will stay where they are.',
+    wallpaperFolder:'Wallpaper folder',wallpaperFolderDescription:'Imported local images are stored here.',
     changeFolder:'Change…',
     autostartDescription:'Start GlazeNook automatically when you sign in to Windows.',version:'Version',preview:'Preview',checkUpdate:'Check for updates',
     downloadUpdate:'Download and install',installUpdate:'Install now',loading:'Loading settings...',saving:'Saving...',
@@ -175,7 +175,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   root.className='application-settings';root.dataset.applicationSettings='';
   root.innerHTML=`<button type="button" class="settings-side-nav__back settings-side-nav__back--titlebar" data-settings-back>${titlebarBackIcon}</button><aside class="application-settings__nav settings-side-nav"><div class="application-settings__title-row">
     <h1 class="settings-side-nav__title" data-settings-text="settings"></h1></div>
-    <nav class="settings-side-nav__links">${sections.filter(section=>!localPreview || section!=="user").map(section=>`<button type="button" data-settings-section="${section}">${sectionIcon[section]}<span class="settings-side-nav__label" data-settings-text="${section}"></span></button>`).join('')}</nav></aside>
+    <nav class="settings-side-nav__links">${sections.filter(section=>!localPreview || !["user","performance"].includes(section)).map(section=>`<button type="button" data-settings-section="${section}">${sectionIcon[section]}<span class="settings-side-nav__label" data-settings-text="${section}"></span></button>`).join('')}</nav></aside>
     <section class="application-settings__content"><h2 data-settings-heading></h2>
     <div class="application-settings__body"><div class="application-settings__panel" data-settings-panel="general">
     <div class="application-settings__fields"><label class="application-settings__field"><span class="application-settings__label" data-settings-text="language"></span>
@@ -407,7 +407,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     if(disposed) return null;
     if(nextSection==='diagnostics'&&!DIAGNOSTICS_ENABLED)nextSection='general';
     captureScroll();
-    if(sections.includes(nextSection))section=localPreview && nextSection==="user" ? "general" : nextSection;
+    if(sections.includes(nextSection))section=localPreview && ["user","performance"].includes(nextSection) ? "general" : nextSection;
     if(root.parentNode!==host)host.replaceChildren(root);
     panels.forEach(panel=>{panel.hidden=panel.dataset.settingsPanel!==section;});
     const panel=$(`[data-settings-panel="${section}"]`);

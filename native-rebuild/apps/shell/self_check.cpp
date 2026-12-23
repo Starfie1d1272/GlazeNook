@@ -97,7 +97,7 @@ SelfCheck Runtime(const fs::path& install) {
     if (!problems.empty()) {
         check.status = CheckStatus::Problem;
         for (const auto& item : problems) check.detail += (check.detail.empty() ? "" : "；") + item;
-        check.fix = "多半是安全软件删除或替换了这些文件：把 GlazeNook 目录加入安全软件的信任区后重新解压 GlazeNook。"
+        check.fix = "请检查安全软件的隔离记录，从原始试用包完整重新解压 GlazeNook；问题仍在时请导出诊断报告。"
                     "若提示缺少 ucrtbase.dll，请运行 Windows 更新。";
     } else if (checked) {
         check.status = CheckStatus::Ok;
@@ -119,7 +119,7 @@ SelfCheck Wallpaper(const fs::path& install) {
         check.status = CheckStatus::Problem;
         check.detail = "缺少";
         for (const auto& item : missing) check.detail += " " + item;
-        check.fix = "安全软件可能拦截或删除了壁纸播放器：把 GlazeNook 目录加入信任区后重新解压 GlazeNook。";
+        check.fix = "请检查安全软件的隔离记录，并从原始包完整重新解压。";
     }
     return check;
 }
@@ -256,7 +256,7 @@ SelfCheck Taskbar(const fs::path& install, bool transparency = true) {
         if (!found.empty())
             check.fix += "同时只能有一个程序修改任务栏：退出上面列出的程序（或其开机启动）后，重新打开透明任务栏。";
         if (missingCore)
-            check.fix += "请把 GlazeNook 目录加入安全软件信任区后重新安装，以恢复缺少的核心文件。";
+            check.fix += "请从原始试用包完整重新解压以恢复核心文件；若仍缺失，查看安全软件的隔离记录并反馈。";
     } else if (!listed) {
         check.status = CheckStatus::Unknown;
         check.detail = "无法列出正在运行的程序";
