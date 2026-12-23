@@ -1771,7 +1771,8 @@ struct OrganizerSession::Impl {
         const int height=std::max(ExpandedMinHeight,std::min(window::FitLength(680,fit,ExpandedMinHeight),
             MulDiv(info.rcWork.bottom-info.rcWork.top,96,static_cast<int>(xDpi))-64));
         const auto px=[&](int value){return MulDiv(value,static_cast<int>(xDpi),96);};
-        const auto start=widget_placement::FirstPosition(nullptr,monitor,info.rcWork,{px(width),px(height)},xDpi);
+        const auto start=widget_placement::FirstPosition(nullptr,monitor,info.rcWork,{px(width),px(height)},xDpi,
+            32,16,window::SlotOrder::RightToLeft);
         applications->bounds=organizer::Bounds{start.x,start.y,width,height};
         documents->bounds.reset();
         desktopDefaultsPlaced=true;
