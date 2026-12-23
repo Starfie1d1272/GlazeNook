@@ -37,10 +37,12 @@ class Controller final {
 public:
     Controller(RecordStore&, std::string path, ITaskbarPort&);
     bool Apply(Preferences);
-    // Another Lume surface may require the taskbar to stay
-    // hidden. The demand is not persisted; the journal still restores the
-    // user's original auto-hide state once neither owner needs it.
-    void SetAutoHideDemand(bool value) { autoHideDemand_ = value; }
+    // Dock replacement fully hides the native taskbar without changing the
+    // user's taskbar settings. The journal owns any changes to Windows.
+    void SetAutoHideDemand(bool value) {
+        if (value && !autoHideDemand_) observingAutoHide_ = yieldedAutoHide_ = false;
+        autoHideDemand_ = value;
+    }
     bool AutoHideDemand() const { return autoHideDemand_; }
     void SetTrayReveal(bool value) { trayReveal_ = value; }
     bool Tick();

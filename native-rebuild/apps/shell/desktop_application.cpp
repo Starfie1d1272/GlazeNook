@@ -1256,7 +1256,24 @@ struct DesktopApplication::State {
         }
         return idle;
     }
+    void SyncDockTaskbar(){
+        if(exiting || (options.verification && !options.verificationTaskbar)) return;
+        // Running reflects the live Dock windows, not whether another window
+        // is covering them. Do not switch the system work area on Alt+Tab.
+        const bool demand=dock.CanReplaceTaskbar();
+        if(demand==dockTaskbarDemand) rejectedDockTaskbarDemand.reset();
+        else if(taskbar.RequireAutoHide(demand)) {
+            dockTaskbarDemand=demand;rejectedDockTaskbarDemand.reset();
+        } else if(rejectedDockTaskbarDemand!=demand) {
+            // Start can reject before a taskbar worker exists to notify us.
+            // Publish once and keep the two states distinct for a later retry.
+            rejectedDockTaskbarDemand=demand;
+            Post(taskbar.State());
+            lume::platform::windows::diag::Log("taskbar",demand?"Dock replacement request rejected":"Dock replacement release rejected");
+        }
+    }
     void DrainPendingWork(){
+        SyncDockTaskbar();
         if (!exiting && (appliedGameIdle!=desiredGameIdle || appliedDockEdgeProtected!=desiredDockEdgeProtected)) {
             appliedGameIdle=desiredGameIdle;
             appliedDockEdgeProtected=desiredDockEdgeProtected;
@@ -1422,6 +1439,7 @@ struct DesktopApplication::State {
                 " visible="+std::to_string(IsWindowVisible(window)!=FALSE));
         };
         lifecycle.Restore();
+        SyncDockTaskbar();
         // Capture initial state only when the diagnostics feature is enabled.
         if constexpr(diagnostics::FeatureEnabled)for(const auto& snapshot:{clock.State(),calendar.State(),performance.State(),spectrum.State(),
             almanac.State(),todayTodo.State(),weather.State(),organizer.State(),dock.State(),desktopIcons.State(),
@@ -1566,7 +1584,8 @@ struct DesktopApplication::State {
     MaterialCapturePermissionSession materialPermission;
     BalancedGamePolicy gamePolicy;
     bool desiredGameIdle=false,appliedGameIdle=false,managerCovered=false;
-    bool desiredDockEdgeProtected=false,appliedDockEdgeProtected=false;
+    bool desiredDockEdgeProtected=false,appliedDockEdgeProtected=false,dockTaskbarDemand=false;
+    std::optional<bool> rejectedDockTaskbarDemand;
     bool visible=false,ready=false,opening=false,exiting=false,ran=false,awaitingQuit=false,remindersStarted=false;
     bool islandWeatherConsumer=false,calendarWeatherConsumer=false;
     std::map<std::string,std::string> tracedStates;

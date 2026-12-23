@@ -207,7 +207,7 @@ struct DockSession::Impl {
     std::string lumePath;
     std::string collectionId;
     std::string popupId;
-    bool stopped = false, applying = false, ready = false, gameIdle = false, dockEdgeProtected = false;
+    bool stopped = false, applying = false, ready = false, layoutReady = false, gameIdle = false, dockEdgeProtected = false;
     struct PendingMenu {
         UINT_PTR token;
         HWND owner;
@@ -587,6 +587,7 @@ struct DockSession::Impl {
         value.lumePosition = 0;
     }
     bool Running() const { return ready && ActiveDock().Visible(); }
+    bool CanReplaceTaskbar() const { return prefs.replaceTaskbar && layoutReady && Running(); }
     std::wstring State(bool applied = false, bool saved = false) const {
         std::size_t missingIcons=0;
         for(const auto& item:items)
@@ -610,7 +611,7 @@ struct DockSession::Impl {
             {"reflectionRatio", prefs.reflectionRatio}, {"reflectionTransparency", prefs.reflectionTransparency},
             {"systemTray", dock::SystemTrayAvailable && prefs.controlCenter},
             {"showNotificationArea", prefs.showNotificationArea},
-            {"summonEnabled",prefs.summonEnabled}, {"summonShortcutCode",prefs.summonShortcutCode},
+            {"replaceTaskbar",prefs.replaceTaskbar}, {"summonEnabled",prefs.summonEnabled}, {"summonShortcutCode",prefs.summonShortcutCode},
             {"summonMode",dock::SummonModeName(prefs.summonMode)},
             {"summonHotkeyRegistered",summonHotkeyRegistered},
             {"launchpadScale",prefs.launchpadScale},{"launchpadIconScale",prefs.launchpadIconScale},
@@ -768,6 +769,13 @@ struct DockSession::Impl {
             if (dock::MotionKey(items[i]) == key) return i;
         return DockWindow::None;
     }
+    bool FinishLayout(bool success, bool inventoryChanged = false) {
+        const bool changed = layoutReady != success;
+        layoutReady = success;
+        if (!applying && changed && success && error == "runtime") error.clear();
+        if (!applying && notify && (inventoryChanged || (changed && prefs.replaceTaskbar))) notify(State(), false);
+        return success;
+    }
     bool Refresh(bool force = false) {
         if (!ready) return false;
         if (gameIdle && !force && !summoned) return true;
@@ -783,7 +791,11 @@ struct DockSession::Impl {
             }
         }
         auto desired = Targets();
-        if (desired.empty()) { diag::Log("dock", "restore: no display available"); return false; }
+        if (desired.empty()) {
+            diag::Log("dock", "restore: no display available");
+            error = "runtime";
+            return FinishLayout(false);
+        }
         const bool moved = desired != projected;
         auto running = dock_sources::RunningApps();
         const bool managerOpen = managerVisible && managerVisible();
@@ -796,10 +808,8 @@ struct DockSession::Impl {
         // restarting its desktop host. Keep refreshing in that state so the
         // Dock re-shows and restacks instead of waiting for a process restart.
         if (!force && !moved && SameItems(next, items) && std::all_of(docks.begin(), docks.begin() + projected.size(),
-                [](const auto& window) { return window->LayersVisible(); })) {
-            if (inventoryChanged && notify) notify(State(), false);
-            return true;
-        }
+                [](const auto& window) { return window->LayersVisible(); }))
+            return FinishLayout(true, inventoryChanged);
         items = std::move(next);
         if (moved) {
             EndSummon();
@@ -815,13 +825,12 @@ struct DockSession::Impl {
             look.monitor = projected[slot];
             if (!docks[slot]->Show(items, look)) {
                 diag::Log("dock", "window show or paint failed, slot=" + std::to_string(slot));
-                error = "runtime"; return false;
+                error = "runtime"; return FinishLayout(false);
             }
         }
         UpdateIcons();
         if (prefs.controlCenter) controlCenter.Prewarm(instance, ActiveDock().Handle(), ControlCenterLook());
-        if (inventoryChanged && !applying && notify) notify(State(), false);
-        return true;
+        return FinishLayout(true, inventoryChanged);
     }
     bool FullscreenEdgeOptIn() const { return prefs.summonMode == dock::SummonMode::EdgeFullscreen; }
     bool WantsEdgeSummon() const {
@@ -1143,7 +1152,7 @@ struct DockSession::Impl {
     bool Runtime(const dock::Preferences& value, bool restoring = false) {
         FinishMotionStart();
         if (!value.enabled) {
-            ready = false;
+            ready = layoutReady = false;
             launchpad.Stop();
             collectionPopup.Stop();
             StopDocks();
@@ -1317,7 +1326,10 @@ struct DockSession::Impl {
             ResolveTargets();
             const bool rollback = Runtime(previous, true);
             if (rollback) CancelRestore();
-            else if (previous.enabled) ScheduleRestore();
+            else {
+                layoutReady = false;
+                if (previous.enabled) ScheduleRestore();
+            }
             UpdateSummonTriggers(true);
             error = rollback ? (ok ? "save" : "runtime") : "rollback";
             applying = false;
@@ -2119,6 +2131,8 @@ struct DockSession::Impl {
             case PageCommand::DockSystemTrayOff: next.controlCenter = false; break;
             case PageCommand::DockNotificationAreaOn: next.showNotificationArea = true; break;
             case PageCommand::DockNotificationAreaOff: next.showNotificationArea = false; break;
+            case PageCommand::DockReplaceTaskbarOn: next.replaceTaskbar = true; break;
+            case PageCommand::DockReplaceTaskbarOff: next.replaceTaskbar = false; break;
             case PageCommand::DockSummonEnable: next.summonEnabled = true; break;
             case PageCommand::DockSummonDisable: next.summonEnabled = false; break;
             case PageCommand::DockSummonShortcutMode: next.summonMode = dock::SummonMode::Shortcut; break;
@@ -2166,6 +2180,7 @@ void DockSession::SetMaterialSelectionHandler(MaterialSelectionHandler handler) 
 std::optional<std::wstring> DockSession::HandlePage(ui::PageCommand command) { return impl_->HandlePage(command); }
 std::wstring DockSession::State() const { return impl_->State(); }
 bool DockSession::Running() const { return impl_->Running(); }
+bool DockSession::CanReplaceTaskbar() const { return impl_->CanReplaceTaskbar(); }
 HWND DockSession::Handle() const { return impl_->ActiveDock().Handle(); }
 void DockSession::SetGameIdle(bool idle, bool protectDockEdge) { impl_->SetGameIdle(idle, protectDockEdge); }
 void DockSession::ObserveFullscreenEdge(const window_layer::Context& front, bool protectDockEdge) {

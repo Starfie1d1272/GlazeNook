@@ -244,28 +244,38 @@ int main() {
         Check(c.Shutdown() && !c.Snapshot().pendingRecovery, "restored payload finishes remaining recovery");
     }
     {
-        // A Lume surface may demand auto-hide independently of taskbar preferences.
+        // The Dock's demand is transient and must not leave native bars behind.
         Files demandFiles; RecordStore demandStore(demandFiles);
         Port win11; win11.files = &demandFiles; win11.mode = Mode::Windows11X64;
+        Visibility bar; bar.window = 101; bar.process = 20; bar.processCreated = 30;
+        win11.visibility = {bar};
         Controller c(demandStore, "taskbar.json", win11);
         c.SetAutoHideDemand(true);
-        Check(c.Tick() && win11.autoHide && win11.starts == 0 && c.Snapshot().active &&
-              !c.Snapshot().preferences.enabled,
+        Check(c.Tick() && win11.autoHide && win11.fullyHidden && c.Snapshot().fullyHidden &&
+              win11.starts == 0 && c.Snapshot().active && !c.Snapshot().preferences.enabled,
               "demand alone hides the taskbar without starting transparency or enabling the module");
         c.SetAutoHideDemand(false);
-        Check(c.Tick() && !win11.autoHide && !c.Snapshot().active && !c.Snapshot().pendingRecovery,
+        Check(c.Tick() && !win11.autoHide && !win11.fullyHidden && !c.Snapshot().active && !c.Snapshot().pendingRecovery,
               "withdrawn demand restores the original visible taskbar");
         Preferences visible; visible.enabled = true; visible.autoHideTaskbar = false;
         c.SetAutoHideDemand(true);
         Check(c.Apply(visible) && win11.autoHide && win11.starts == 1,
               "demand overrides a visible-taskbar preference but keeps transparency");
         c.SetAutoHideDemand(false);
-        Check(c.Tick() && !win11.autoHide && win11.core, "user preference applies again once demand ends");
+        Check(c.Tick() && !win11.autoHide && !win11.fullyHidden && win11.core,
+              "user preference applies again once demand ends");
+        visible.autoHideTaskbar = true;
+        c.SetAutoHideDemand(true);
+        Check(c.Apply(visible) && win11.fullyHidden && c.Journal().preferences.hideBehavior == HideBehavior::AutoHide,
+              "replacement fully hides even when the saved taskbar option is plain auto-hide");
+        c.SetAutoHideDemand(false);
+        Check(c.Tick() && win11.autoHide && !win11.fullyHidden && c.Shutdown() && !win11.autoHide,
+              "releasing replacement restores plain auto-hide, then shutdown restores the OS baseline");
         Files hiddenFiles; RecordStore hiddenStore(hiddenFiles);
-        Port classic; classic.files = &hiddenFiles; classic.autoHide = true;
+        Port classic; classic.files = &hiddenFiles; classic.autoHide = true; classic.visibility = {bar};
         Controller restored(hiddenStore, "taskbar.json", classic);
         restored.SetAutoHideDemand(true);
-        Check(restored.Tick() && restored.Shutdown() && classic.autoHide,
+        Check(restored.Tick() && classic.fullyHidden && restored.Shutdown() && classic.autoHide && !classic.fullyHidden,
               "shutdown keeps a taskbar the user had already auto-hidden");
     }
     {

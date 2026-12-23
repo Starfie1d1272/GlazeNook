@@ -86,7 +86,7 @@ enum class PageCommand {
     DockEnable, DockDisable, DockLiquidGlass, DockFrostedGlass, DockAcrylic, DockReset,
     DockNoMaterial, DockReflectionOn, DockReflectionOff,
     DockSystemTrayOn, DockSystemTrayOff,
-    DockNotificationAreaOn, DockNotificationAreaOff,
+    DockNotificationAreaOn, DockNotificationAreaOff, DockReplaceTaskbarOn, DockReplaceTaskbarOff,
     DockSummonEnable, DockSummonDisable, DockSummonCaptureBegin, DockSummonCaptureEnd,
     DockSummonShortcutMode, DockSummonEdgeMode, DockSummonFullscreenEdgeMode,
     DockSummonShortcutFirst,
