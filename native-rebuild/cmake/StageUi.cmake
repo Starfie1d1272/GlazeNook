@@ -26,7 +26,17 @@ file(REMOVE "${UI_DESTINATION}/dynamic-island-preview.html")
 if(NOT EXISTS "${UI_SOURCE}/island-customization.js")
   file(REMOVE "${UI_DESTINATION}/island-customization.js")
 endif()
+# These fonts are not licensed by the repository's AGPL grant.
+set(unverified_fonts
+  "assets/fonts/GeosansLight.ttf" "assets/fonts/Ruthligos.ttf"
+  "assets/fonts/Anurati.otf" "assets/fonts/Futurist Fixed-width.ttf")
+foreach(relative IN LISTS unverified_fonts)
+  file(REMOVE "${UI_DESTINATION}/${relative}")
+endforeach()
 foreach(relative IN LISTS ui_files)
+  if(relative IN_LIST unverified_fonts)
+    continue()
+  endif()
   if(relative STREQUAL "dynamic-island-preview.html")
     continue()
   endif()

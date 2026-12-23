@@ -1,4 +1,5 @@
 #include "platform/windows/local_settings_file_store.h"
+#include "platform/windows/product_identity.h"
 #include "core/settings/json_settings_codec.h"
 #include "core/settings/settings_store.h"
 #include <windows.h>
@@ -24,7 +25,7 @@ struct IsolatedProfile {
         original.assign(value, size);
         changed = SetEnvironmentVariableW(L"LOCALAPPDATA", folder.c_str()) != FALSE;
         Expect(changed, "redirect the process-local profile");
-        key = L"Software\\LumeDataMoveTest-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+        key = L"Software\\GlazeNookDataMoveTest-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
         DWORD disposition = 0;
         Expect(RegOpenCurrentUser(KEY_ALL_ACCESS, &user) == ERROR_SUCCESS, "open registry fixture parent");
         created = RegCreateKeyExW(user, key.c_str(), 0, nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr,
@@ -37,10 +38,10 @@ struct IsolatedProfile {
         ResetChoice();
     }
     void ResetChoice() const {
-        const auto status = RegDeleteTreeW(software, L"Lume");
+        const auto status = RegDeleteTreeW(software, product::Name);
         Expect(status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND, "reset only the isolated selection");
         HKEY lumeKey = nullptr;
-        Expect(RegCreateKeyExW(software, L"Lume", 0, nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr,
+        Expect(RegCreateKeyExW(software, product::Name, 0, nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr,
                                &lumeKey, nullptr) == ERROR_SUCCESS, "prepare volatile path settings");
         RegCloseKey(lumeKey);
     }
@@ -55,7 +56,8 @@ struct IsolatedProfile {
 };
 
 void DataDirectoryRegression(const fs::path& root, LocalSettingsFileStore& files, const IsolatedProfile& profile) {
-    const auto program = root / "program", legacy = root / "appdata" / "Lume";
+    const auto program = root / "program", legacy = root / "appdata" / "GlazeNook";
+    const auto upstream = root / "appdata" / "Lume";
     const auto target = root / L"新位置", staging = root / L"新位置.moving";
     const auto write = [&](const fs::path& path, const std::string& value) {
         fs::create_directories(path.parent_path());
@@ -68,13 +70,15 @@ void DataDirectoryRegression(const fs::path& root, LocalSettingsFileStore& files
     std::string error, pending;
     const auto start = [&] { return ApplyPendingDataMoveFor(program.wstring(), error); };
     const auto choose = [&](const fs::path& path) { return SetDataDirectoryChoice(path.u8string(), pending); };
+    write(upstream / "application-settings.json", "upstream profile");
     write(legacy / "WebView2" / "cache", "browser");
     write(legacy / "shell-items" / "bin.lnk", "shortcut");
-    Expect(start() && error.empty() && GetUserDataRootPath() == (program / "Data").u8string(),
+    Expect(start() && error.empty() && GetUserDataRootPath() == (program / "GlazeNookData").u8string(),
            "browser caches and shortcuts alone are not a previous installation's data");
-    Expect(GetWallpaperRootPathFor(program.wstring()) == (program / "Wallpapers").u8string(),
+    Expect(contains(upstream / "application-settings.json", "upstream profile"), "preserve original Lume profile");
+    Expect(GetWallpaperRootPathFor(program.wstring()) == (program / "GlazeNookWallpapers").u8string(),
            "new profile keeps a separate program-side wallpaper folder");
-    const auto fresh = program / "Data";
+    const auto fresh = program / "GlazeNookData";
     write(fresh / "ui-preferences.json", "first user");
     Expect(start() && GetUserDataRootPath() == fresh.u8string(), "the first user retains the default profile");
     const auto account = GetAccountRootPath();
@@ -187,39 +191,39 @@ void Run(const fs::path& root) {
     const auto program = root / "program";
     std::filesystem::create_directories(program);
     const auto wallpaperRoot = GetWallpaperRootPathFor(program.wstring());
-    Expect(wallpaperRoot == (program / "Wallpapers").u8string(),
+    Expect(wallpaperRoot == (program / "GlazeNookWallpapers").u8string(),
            "wallpaper storage sits beside the installed program");
     Expect(std::filesystem::is_directory(std::filesystem::u8path(wallpaperRoot)),
            "wallpaper storage root is created independently of clock preferences");
     // A library from an earlier version in the per-user folder moves over once, whole.
-    const auto legacy = appData / "Lume" / "Wallpapers";
+    const auto legacy = appData / "GlazeNook" / "Wallpapers";
     std::filesystem::create_directories(legacy / "media");
     Expect(files.Write((legacy / "library.json").u8string(), "{\"items\":[]}") &&
            files.Write((legacy / "media" / "a.apk").u8string(), "media"), "prepare an old library");
     const auto moved = root / "moved";
     std::filesystem::create_directories(moved);
     std::string media;
-    Expect(GetWallpaperRootPathFor(moved.wstring()) == (moved / "Wallpapers").u8string() &&
-           files.Read((moved / "Wallpapers" / "media" / "a.apk").u8string(), media) && media == "media" &&
+    Expect(GetWallpaperRootPathFor(moved.wstring()) == (moved / "GlazeNookWallpapers").u8string() &&
+           files.Read((moved / "GlazeNookWallpapers" / "media" / "a.apk").u8string(), media) && media == "media" &&
            !std::filesystem::exists(legacy / "library.json"), "old library moved beside the program");
-    Expect(GetWallpaperRootPathFor(moved.wstring()) == (moved / "Wallpapers").u8string(),
+    Expect(GetWallpaperRootPathFor(moved.wstring()) == (moved / "GlazeNookWallpapers").u8string(),
            "a moved library is not moved again");
     // A program folder that cannot hold the library keeps the per-user folder.
     const auto blocked = root / "blocked";
     std::filesystem::create_directories(blocked);
-    Expect(files.Write((blocked / "Wallpapers").u8string(), "occupied"), "block the program-side folder");
+    Expect(files.Write((blocked / "GlazeNookWallpapers").u8string(), "occupied"), "block the program-side folder");
     Expect(GetWallpaperRootPathFor(blocked.wstring()) == legacy.u8string(),
            "unwritable program folder falls back to the per-user folder");
     DataDirectoryRegression(root, files, isolated);
     isolated.ResetChoice();
     const auto profile = root / "profile";
     std::filesystem::create_directories(profile);
-    Expect(files.Write((profile / "Lume").u8string(), "occupied"), "prepare blocked preferences directory");
+    Expect(files.Write((profile / "GlazeNook").u8string(), "occupied"), "prepare blocked preferences directory");
     Expect(SetEnvironmentVariableW(L"LOCALAPPDATA", profile.c_str()) != FALSE, "use the isolated blocked profile");
     std::string error;
     const auto newProgram = root / "new-program";
     Expect(ApplyPendingDataMoveFor(newProgram.wstring(), error) &&
-           GetUiPreferencesPath() == (newProgram / "Data" / "ui-preferences.json").u8string(),
+           GetUiPreferencesPath() == (newProgram / "GlazeNookData" / "ui-preferences.json").u8string(),
            "a blocked profile still allows the program-side data folder");
 }
 }

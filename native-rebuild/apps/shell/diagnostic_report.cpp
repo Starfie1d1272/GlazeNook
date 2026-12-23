@@ -53,7 +53,7 @@ constexpr wchar_t PartialName[] = L"Lume诊断报告-export.partial";
 class ExportLock {
 public:
     ExportLock() {
-        mutex_ = CreateMutexW(nullptr, FALSE, L"Global\\Lume.DiagnosticReport.Export.v1");
+        mutex_ = CreateMutexW(nullptr, FALSE, L"Global\\GlazeNook.DiagnosticReport.Export.v1");
         if (mutex_) { const auto wait = WaitForSingleObject(mutex_, 0); held_ = wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED; }
     }
     ~ExportLock() { if (held_) ReleaseMutex(mutex_); if (mutex_) CloseHandle(mutex_); }
@@ -417,7 +417,7 @@ Json RelatedSoftware() {
 
 Json Installation(const fs::path& install) {
     Json result{{"directory", install.u8string()}};
-    for (const auto* name : {L"LumeShell.exe",L"LumeGlass.dll", L"wallpaper-runtime\\mpv.exe", L"LumeMusicHost.exe", L"WebView2Loader.dll"}) {
+    for (const auto* name : {L"GlazeNook.exe",L"LumeGlass.dll", L"wallpaper-runtime\\mpv.exe", L"LumeMusicHost.exe", L"WebView2Loader.dll"}) {
         const auto file = install / name;
         std::error_code error;
         if (!fs::is_regular_file(file, error)) { result["files"][Utf8(name)] = "missing"; continue; }
@@ -895,7 +895,7 @@ DiagnosticReportResult WriteDiagnosticReport(const DiagnosticReportInput& input)
             for (const auto* werFolder : {L"Microsoft\\Windows\\WER\\ReportArchive", L"Microsoft\\Windows\\WER\\ReportQueue"})
                 for (const auto& entry : fs::directory_iterator(fs::path(local) / werFolder, error)) {
                     const auto name = Lower(entry.path().filename().wstring());
-                    if (Contains(name, L"lume") || Contains(name, L"mpv.exe") || Contains(name, L"msedgewebview2")) reports.push_back(entry);
+                    if (Contains(name, L"glazenook.exe")) reports.push_back(entry);
                 }
             newest(reports);
             for (std::size_t i = 0; i < reports.size() && i < MaxWerReports; ++i)

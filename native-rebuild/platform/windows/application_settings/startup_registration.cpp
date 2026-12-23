@@ -1,5 +1,6 @@
 #include "platform/windows/application_settings/application_settings_ports.h"
 #include "platform/windows/application_settings/startup_task.h"
+#include "platform/windows/product_identity.h"
 #include <windows.h>
 #include <utility>
 
@@ -7,7 +8,7 @@ namespace lume::platform::windows {
 namespace {
 using namespace application_settings;
 constexpr wchar_t RunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr wchar_t RunValue[] = L"Lume";
+constexpr auto& RunValue = product::Name;
 constexpr DWORD MaxBytes = 65536;
 struct RegistryKey {
     HKEY value = nullptr;

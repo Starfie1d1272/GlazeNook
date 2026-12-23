@@ -3,6 +3,8 @@
 #include "apps/shell/desktop_service_lifecycle.h"
 #include "platform/windows/text_util.h"
 #include "platform/windows/lume_window_ids.h"
+#include "platform/windows/product_identity.h"
+#include <shobjidl.h>
 #include "platform/windows/ui_stall_trace.h"
 #include "apps/shell/calendar_session.h"
 #include "platform/windows/music_desktop_controls.h"
@@ -553,7 +555,7 @@ struct DesktopApplication::State {
         updateNotifications(instance,UpdateOptions(this->options,[this](bool manual){return RequestUpdate(manual);},
             [this](const update_notification::Notice& notice){return PresentUpdate(notice);},
             [this](const update_notification::Notice& notice){return !exiting&&dynamicIsland.ShowUpdateNotice(notice.version);},
-            [this]{return !exiting&&applicationSettings.Preferences().updateReminders&&dynamicIsland.UpdateRemindersEnabled();}),
+            [this]{return !exiting&&this->options.applicationSettings.updateEnabled&&applicationSettings.Preferences().updateReminders&&dynamicIsland.UpdateRemindersEnabled();}),
             [this](bool manual){return RequestUpdate(manual);},[this]{Wake();}),
         reminders(instance,files,todos->BaseDirectory().empty()?std::string{}:todos->BaseDirectory()+"/local/reminder-ledger.json",
             LocalReminderPorts{[this]{return todos->Read();},&todos->Time(),WindowsLocalTime::NowMillis,
@@ -604,7 +606,7 @@ struct DesktopApplication::State {
             if(const auto report=ParseDiagnosticReportCommand(message)) {
                 if(report->action=="open-logs")OpenLogFolder();
                 else if(report->action=="open-help")
-                    ShellExecuteW(window.Handle(),L"open",L"https://www.lumedesktop.com/bugs.html",nullptr,nullptr,SW_SHOWNORMAL);
+                    ShellExecuteW(window.Handle(),L"open",L"https://github.com/Starfie1d1272/GlazeNook/issues",nullptr,nullptr,SW_SHOWNORMAL);
                 else if(report->action=="copy")StartDiagnosticJob(DiagnosticJob::Copy,report->note);
                 else if(report->action=="self-check")StartDiagnosticJob(DiagnosticJob::Check,{});
                 else StartDiagnosticJob(DiagnosticJob::Report,report->note);
@@ -1445,7 +1447,9 @@ struct DesktopApplication::State {
             almanac.State(),todayTodo.State(),weather.State(),organizer.State(),dock.State(),desktopIcons.State(),
             taskbar.State(),minimize.State(),wallpaper.State(),applicationSettings.State()})
             RecordDiagnosticMessage(Utf8(snapshot));
-        updateNotifications.SetLanguage(applicationSettings.Preferences().language=="en");updateNotifications.Start();
+        if(options.applicationSettings.updateEnabled) {
+            updateNotifications.SetLanguage(applicationSettings.Preferences().language=="en");updateNotifications.Start();
+        }
         reminders.UpdateAppearance(Appearance());remindersStarted=true;reminders.Start();
         // Restack desktop widgets when Explorer replaces the desktop host after
         // they were shown (late desktop at boot, wallpaper WorkerW, Explorer restart).
@@ -1608,29 +1612,38 @@ bool DesktopApplication::ManagerReady()const{return state_->ready&&state_->windo
 }
 int RunDesktopApplication(HINSTANCE instance){
     const auto launch=lume::platform::windows::CurrentShellLaunch();
-    if(launch.kind==lume::platform::windows::ShellLaunchKind::Invalid)return 2;
-    HANDLE singleton=CreateMutexW(nullptr,TRUE,L"Local\\LumeNativeShell1021");
+    using namespace lume::platform::windows;
+    if(launch.kind==ShellLaunchKind::Invalid || launch.kind==ShellLaunchKind::LoginCallback)return 2;
+    HANDLE singleton=CreateMutexW(nullptr,TRUE,product::ShellMutex);
     if(!singleton)return 1;
     if(GetLastError()==ERROR_ALREADY_EXISTS){
         HWND existing=FindWindowW(lume::window_ids::TrayClass,nullptr);
-        if(launch.kind==lume::platform::windows::ShellLaunchKind::LoginCallback) {
-            const auto deadline=GetTickCount64()+2000;
-            while(!existing&&GetTickCount64()<deadline){Sleep(40);existing=FindWindowW(lume::window_ids::TrayClass,nullptr);}
-            const bool forwarded=lume::platform::windows::ForwardLoginActivation(existing,launch.callback);
-            CloseHandle(singleton);return forwarded?0:2;
-        }
         if(existing&&launch.kind!=lume::platform::windows::ShellLaunchKind::TrayOnly)PostMessageW(existing,lume::window_ids::TrayOpenMessage,0,0);
         CloseHandle(singleton);return 0;
     }
+    // Both products can be installed. While testing, keep ownership of Explorer
+    // desktop effects exclusive by taking the upstream singleton mutex too.
+    // Lume respects this same gate without any changes to its binaries.
+    HANDLE explorerGate=CreateMutexW(nullptr,TRUE,product::UpstreamShellMutex);
+    if(!explorerGate || GetLastError()==ERROR_ALREADY_EXISTS) {
+        if(explorerGate)CloseHandle(explorerGate);
+        CloseHandle(singleton);
+        MessageBoxW(nullptr,L"请先从系统托盘退出 Lume，再打开 GlazeNook。",product::Name,MB_OK|MB_ICONINFORMATION);
+        return 1;
+    }
+    SetCurrentProcessExplicitAppUserModelID(product::AppUserModelId);
     lume::shell::DesktopApplicationOptions options;
-    // Before anything resolves a data path: honour a folder chosen in Settings.
+    options.accountOptions.enabled=false;
+    options.applicationSettings.updateEnabled=false;
+    options.applicationSettings.startupEnabled=false;
+    // Resolve this product’s data root before constructing any session.
     std::string dataMoveError;
     lume::platform::windows::ApplyPendingDataMove(dataMoveError);
     if(const auto dataRoot=lume::platform::windows::GetUserDataRootPath();!dataRoot.empty())
         lume::platform::windows::diag::Initialize(std::filesystem::u8path(dataRoot)/L"Diagnostics");
     lume::platform::windows::diag::InstallCrashHandler();
     if(!dataMoveError.empty())lume::platform::windows::diag::Log("app","data directory: "+dataMoveError);
-    lume::platform::windows::diag::Log("app",std::string("Lume ")+lume::application_settings::CurrentVersion+" started"+
+    lume::platform::windows::diag::Log("app",std::string("GlazeNook ")+lume::application_settings::CurrentVersion+" started"+
         (launch.kind==lume::platform::windows::ShellLaunchKind::TrayOnly?" at sign-in (tray only)":"")+", pid "+std::to_string(GetCurrentProcessId()));
     // The environment once per run, off the startup path.
     std::thread([]{
@@ -1648,23 +1661,18 @@ int RunDesktopApplication(HINSTANCE instance){
     // The macOS minimize animation is likewise set aside for now: no entry, not
     // started, its preferences kept.
     options.minimizeVisible=false;
-    options.initialLoginCallback=launch.callback;
     options.applicationSettings.preferencesPath=lume::platform::windows::GetApplicationSettingsPath();
     // The settings page only displays these; resolved here so the session stays
     // free of platform dependencies.
     options.applicationSettings.dataDirectory=lume::platform::windows::GetUserDataRootPath();
-    options.applicationSettings.pendingDataDirectory=lume::platform::windows::PendingDataDirectory();
     options.applicationSettings.dataDirectoryError=dataMoveError;
-    options.applicationSettings.setDataDirectory=lume::platform::windows::SetDataDirectoryChoice;
-    options.applicationSettings.wallpaperDirectory=[](const std::string& preferred){
-        return lume::platform::windows::GetWallpaperRootPath(preferred);
-    };
+    const auto wallpaperRoot=GetWallpaperRootPath();
+    options.applicationSettings.wallpaperDirectory=[wallpaperRoot](const std::string&){return wallpaperRoot;};
     options.diagnosticsPath=lume::platform::windows::GetDiagnosticsPath();
     if(!options.applicationSettings.preferencesPath.empty())
         options.glassSettingsPath=(std::filesystem::u8path(options.applicationSettings.preferencesPath).parent_path()/L"glass-settings.json").u8string();
     if(!options.applicationSettings.preferencesPath.empty())
         options.updateNotification.statePath=(std::filesystem::u8path(options.applicationSettings.preferencesPath).parent_path()/L"update-notification.json").u8string();
-    options.accountOptions.storageDirectory=lume::platform::windows::GetAccountRootPath();
     options.clockPreferencesPath=lume::platform::windows::GetUiPreferencesPath();
     options.calendarPreferencesPath=lume::platform::windows::GetCalendarPreferencesPath();
     options.performancePreferencesPath=lume::platform::windows::GetPerformancePreferencesPath();
@@ -1704,20 +1712,10 @@ int RunDesktopApplication(HINSTANCE instance){
             // Retry on a subsequent launch if this worker could not start.
         }
     }
-    // The wallpaper folder is resolved once, before any window exists: an
-    // explicit choice from Settings wins, otherwise it follows the program.
-    std::string wallpaperDirectory;
-    if(!options.applicationSettings.preferencesPath.empty()){
-        lume::platform::windows::LocalSettingsFileStore settingsFile;
-        std::string bytes;
-        if(settingsFile.Read(options.applicationSettings.preferencesPath,bytes)){
-            const auto decoded=lume::application_settings::DecodePreferences(bytes);
-            if(decoded.error.empty())wallpaperDirectory=decoded.preferences.wallpaperDirectory;
-        }
-    }
-    options.wallpaperOptions.root=lume::platform::windows::GetWallpaperRootPath(wallpaperDirectory);
+    options.wallpaperOptions.root=wallpaperRoot;
     int result=1;
     {lume::shell::DesktopApplication app(instance,std::move(options));result=app.Run();}
     lume::platform::windows::diag::Log("app","exited, code "+std::to_string(result));
+    ReleaseMutex(explorerGate);CloseHandle(explorerGate);
     ReleaseMutex(singleton);CloseHandle(singleton);return result;
 }

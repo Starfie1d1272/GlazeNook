@@ -121,6 +121,7 @@ struct ApplicationSettingsSession::Impl {
     std::thread worker;
     HWND window = nullptr;
     bool workerRunning = false, active = false, activePreference = false, restoreRequested = false;
+    bool updateEnabled = true, startupEnabled = true;
     // Resolved once per preference change; the page reads them from every state.
     std::string dataRoot, wallpaperRoot;
     DirectoryChoice dataChoice;
@@ -143,6 +144,7 @@ struct ApplicationSettingsSession::Impl {
          std::function<bool(const application_settings::Preferences::PerformanceSettings&)> apply)
         : instance(module ? module : GetModuleHandleW(nullptr)), notify(std::move(callback)) {
         namespace windows = platform::windows;
+        updateEnabled = options.updateEnabled; startupEnabled = options.startupEnabled;
         dataRoot = std::move(options.dataDirectory);
         dataChoice = {std::move(options.pendingDataDirectory), std::move(options.dataDirectoryError)};
         chooseDataDirectory = std::move(options.testPorts.chooseDataDirectory);
@@ -151,16 +153,16 @@ struct ApplicationSettingsSession::Impl {
         file = options.testPorts.preferencesFile ? std::move(options.testPorts.preferencesFile)
             : windows::CreateApplicationSettingsFile(std::move(options.preferencesPath));
         startup = options.testPorts.startup ? std::move(options.testPorts.startup)
-            : windows::CreateApplicationStartupRegistration(options.verification, windows::SystemStartupTaskHooks());
+            : windows::CreateApplicationStartupRegistration(options.verification || !startupEnabled, windows::SystemStartupTaskHooks());
         updates = options.testPorts.updates ? std::move(options.testPorts.updates)
-            : windows::CreateApplicationUpdateTransport(options.verification);
+            : windows::CreateApplicationUpdateTransport(options.verification || !updateEnabled);
         installer = options.testPorts.installer ? std::move(options.testPorts.installer)
-            : windows::CreateApplicationUpdateInstaller(options.verification);
+            : windows::CreateApplicationUpdateInstaller(options.verification || !updateEnabled);
         auto executable = options.testPorts.executablePath.empty() ? windows::ApplicationSettingsExecutablePath()
             : std::move(options.testPorts.executablePath);
         installDirectory = std::filesystem::path(executable).parent_path().wstring();
         service = std::make_unique<application_settings::Service>(*file, *startup, std::move(executable),
-                                                                  std::move(apply), &preferenceCancellation, !options.verification);
+                                                                  std::move(apply), &preferenceCancellation, !options.verification && startupEnabled);
         service->LoadPreferences();
         snapshot = service->State();
         RefreshPaths();
@@ -248,6 +250,12 @@ struct ApplicationSettingsSession::Impl {
     }
     bool Enqueue(Job job) {
         if (GetCurrentThreadId() != owner || cancellation.cancelled) return false;
+        const auto action = job.command.action;
+        if (!job.restore && ((!startupEnabled && action == ApplicationSettingsAction::Autostart) ||
+            (!updateEnabled && (action == ApplicationSettingsAction::CheckUpdate ||
+                action == ApplicationSettingsAction::DownloadUpdate ||
+                action == ApplicationSettingsAction::InstallUpdate ||
+                action == ApplicationSettingsAction::UpdateReminders)))) return false;
         {
             std::lock_guard<std::mutex> lock(mutex);
             if (job.restore && restoreRequested) return true;

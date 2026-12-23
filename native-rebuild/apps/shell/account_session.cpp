@@ -145,8 +145,8 @@ struct AccountSession::Impl {
     explicit Impl(HINSTANCE instance, AccountSessionOptions value, Notify callback)
         : options(std::move(value)), notify(std::move(callback)), uiThread(GetCurrentThreadId()) {
         if (!options.clock) options.clock = UnixNow;
-        disabled = options.verification && (!options.transport || !options.credentials);
-        if (!options.verification) {
+        disabled = !options.enabled || (options.verification && (!options.transport || !options.credentials));
+        if (!disabled && !options.verification) {
             if (!options.transport) options.transport = std::make_shared<native::WinHttpTransport>();
             if (!options.credentials) options.credentials = std::make_shared<native::DpapiCredentials>(options.storageDirectory);
             if (!options.openBrowser) options.openBrowser = OpenBrowser;

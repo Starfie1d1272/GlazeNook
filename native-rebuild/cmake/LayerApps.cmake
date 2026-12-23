@@ -5,13 +5,17 @@
 add_executable(LumeLauncher WIN32 apps/launcher/main.cpp platform/windows/lume_app.rc)
 
 add_executable(LumeShell WIN32 apps/shell/main.cpp platform/windows/lume_app.rc)
+set_target_properties(LumeShell PROPERTIES OUTPUT_NAME GlazeNook)
 
 # Metadata alone does not register identity. A trusted signed identity package
 # can be supplied to the installer for normal per-user registration.
-option(LUME_NOTIFICATION_IDENTITY "Build optional desktop notification identity metadata" ON)
+option(LUME_NOTIFICATION_IDENTITY "Build optional desktop notification identity metadata" OFF)
+if(LUME_NOTIFICATION_IDENTITY)
+  message(FATAL_ERROR "GlazeNook preview does not support the upstream sparse notification package")
+endif()
 if(WIN32 AND MSVC AND LUME_NOTIFICATION_IDENTITY)
-  set(LUME_NOTIFICATION_IDENTITY_NAME "Lume.Desktop.NotificationIdentity")
-  set(LUME_NOTIFICATION_IDENTITY_PUBLISHER "CN=LumeDesktop" CACHE STRING "Exact subject of the trusted notification identity signing certificate")
+  set(LUME_NOTIFICATION_IDENTITY_NAME "GlazeNook.Desktop.NotificationIdentity")
+  set(LUME_NOTIFICATION_IDENTITY_PUBLISHER "CN=GlazeNook" CACHE STRING "Exact subject of the trusted notification identity signing certificate")
   string(STRIP "${LUME_NOTIFICATION_IDENTITY_PUBLISHER}" lume_identity_publisher_trimmed)
   if(lume_identity_publisher_trimmed STREQUAL "")
     message(FATAL_ERROR "LUME_NOTIFICATION_IDENTITY_PUBLISHER must not be empty")
@@ -24,7 +28,7 @@ if(WIN32 AND MSVC AND LUME_NOTIFICATION_IDENTITY)
   set(LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON "${LUME_NOTIFICATION_IDENTITY_PUBLISHER}")
   string(REPLACE "\\" "\\\\" LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON "${LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON}")
   string(REPLACE "\"" "\\\"" LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON "${LUME_NOTIFICATION_IDENTITY_PUBLISHER_JSON}")
-  set(LUME_NOTIFICATION_IDENTITY_APP_ID "LumeShell")
+  set(LUME_NOTIFICATION_IDENTITY_APP_ID "GlazeNook")
   set(LUME_NOTIFICATION_IDENTITY_VERSION "${PROJECT_VERSION}.0")
   # An unchanged, already signed sparse identity can be reused for an unsigned
   # local installer. This is separate from all product/installer version fields.
@@ -96,7 +100,7 @@ add_custom_target(lume-ui-assets ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${LUME_WEBVIEW2_PACKAGE}/NOTICE.txt" "${CMAKE_BINARY_DIR}/WebView2-NOTICE.txt")
 add_dependencies(LumeShell lume-ui-assets)
 add_dependencies(lume-ui-integrity lume-ui-assets)
-add_dependencies(LumeShell LumeMinimizeHost)
+add_dependencies(LumeShell LumeMinimizeHost LumeIconHost)
 add_custom_target(lume-taskbar-assets ALL
   COMMAND ${CMAKE_COMMAND}
     "-DTASKBAR_SOURCE=${lume_taskbar_source}"

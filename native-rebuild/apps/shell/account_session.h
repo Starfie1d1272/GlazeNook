@@ -12,6 +12,7 @@ namespace lume::shell {
 struct AccountSessionOptions {
     std::string storageDirectory;
     bool verification = false;
+    bool enabled = true;
     // Shared ports outlive cancelled work; verification never creates production ports.
     std::shared_ptr<account::ITransport> transport;
     std::shared_ptr<account::ICredentials> credentials;
