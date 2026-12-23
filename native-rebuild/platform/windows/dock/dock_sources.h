@@ -1,7 +1,9 @@
 #pragma once
 #include "core/dock/dock_model.h"
 #include <windows.h>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -17,6 +19,8 @@ std::vector<std::string> DesktopPaths();
 dock::ProgramIdentity ShortcutIdentity(const std::string& path);
 std::string ShortcutTarget(const std::string& path);
 std::optional<std::string> InstalledAppShortcut(std::string_view appId);
+// Exact no-arguments Start/desktop registrations, keyed by executable. Run off the UI thread.
+std::map<std::string, std::string> DefaultInstalledAppIds(const std::set<std::string>& executableKeys);
 // Programs with a taskbar-style window (visible, unowned, not a tool window,
 // not cloaked), excluding this process and Explorer's shell windows.
 std::vector<dock::RunningApp> RunningApps();

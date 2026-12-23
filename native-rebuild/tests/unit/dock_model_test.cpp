@@ -168,6 +168,10 @@ int main() {
               entries[4].appId == "edge" && entries[5].appId == "edge.other" &&
               MotionKey(entries[4]) != MotionKey(entries[5]),
               "a pin follows the exact AppUserModelID across a launcher proxy and never claims sibling windows");
+        const auto resolved = DockItemsFor(prefs, {{proxy, "edge.zashboard"}, {browser, "edge"}}, running, key);
+        Check(resolved.size() == 5 && resolved[2].path == browser && resolved[2].running &&
+              resolved[2].animationWindows == std::vector<std::uint64_t>{11} && resolved[4].appId == "edge.other",
+              "a legacy browser pin with a registered default ID uses only the ordinary browser window");
     }
     {   // A launcher whose UI runs from a subfolder under another name keeps one icon.
         const std::vector<std::string> launcher{"C:\\Users\\a\\Desktop\\WeGame.lnk"};

@@ -187,6 +187,9 @@ struct DockSession::Impl {
     dock::TextKey pathKey = dock_sources::PathKey, searchKey = dock_sources::SearchKey;
     dock::Preferences prefs;
     std::vector<dock::ProgramIdentity> targets;
+    std::set<std::string> defaultIdPaths;
+    std::map<std::string, std::string> defaultIds;
+    std::future<std::map<std::string, std::string>> resolvingDefaultIds;
     std::map<std::string, std::vector<dock::ProgramIdentity>> collectionTargets;
     std::vector<dock::Item> items;
     std::string load = "fresh", error;
@@ -707,6 +710,46 @@ struct DockSession::Impl {
             }
         }
     }
+    std::vector<dock::ProgramIdentity> ResolveRunningTargets(const std::vector<dock::RunningApp>& running) {
+        auto resolved = targets;
+        // Old pins may be bare executables. Only resolve these when an
+        // explicitly identified window of the exact executable is present.
+        std::set<std::string> rawPins;
+        for (std::size_t i = 0; i < targets.size(); ++i) {
+            const auto key = pathKey(prefs.pinned[i]);
+            if (targets[i].appId.empty() && key.size() >= 4 && key.compare(key.size() - 4, 4, ".exe") == 0)
+                rawPins.insert(key);
+        }
+        if (resolvingDefaultIds.valid() &&
+            resolvingDefaultIds.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            try { defaultIds = resolvingDefaultIds.get(); }
+            catch (...) { defaultIds.clear(); }
+        }
+        if (rawPins != defaultIdPaths && !resolvingDefaultIds.valid() &&
+            std::any_of(running.begin(), running.end(), [&](const auto& app) {
+                return !app.appId.empty() && rawPins.count(pathKey(app.executable));
+            })) {
+            defaultIdPaths = rawPins;
+            defaultIds.clear();
+            try {
+                std::packaged_task<std::map<std::string, std::string>()> task(
+                    [rawPins] { return dock_sources::DefaultInstalledAppIds(rawPins); });
+                auto completion = task.get_future();
+                std::thread(std::move(task)).detach();
+                resolvingDefaultIds = std::move(completion);
+            } catch (...) { /* Retain the existing path-only behavior. */ }
+        }
+        for (std::size_t i = 0; i < resolved.size(); ++i) {
+            const auto key = pathKey(prefs.pinned[i]);
+            if (!resolved[i].appId.empty() || !rawPins.count(key)) continue;
+            const auto found = defaultIds.find(key);
+            if (found != defaultIds.end() && !found->second.empty() &&
+                std::any_of(running.begin(), running.end(), [&](const auto& app) {
+                    return app.appId == found->second && pathKey(app.executable) == key;
+                })) resolved[i].appId = found->second;
+        }
+        return resolved;
+    }
     std::size_t ResolveDockItem(std::size_t index) const {
         const auto displayed = ActiveDock().ItemAt(index);
         if (!displayed) return DockWindow::None;
@@ -736,7 +779,7 @@ struct DockSession::Impl {
         const bool managerOpen = managerVisible && managerVisible();
         if (managerOpen && options.managerWindow && !lumePath.empty())
             running.push_back({lumePath, "Lume", false, reinterpret_cast<std::uint64_t>(options.managerWindow())});
-        auto next = dock::DockItemsFor(prefs, targets, running, pathKey, lumePath, managerOpen, collectionTargets);
+        auto next = dock::DockItemsFor(prefs, ResolveRunningTargets(running), running, pathKey, lumePath, managerOpen, collectionTargets);
         for (auto& item : next)
             if (item.kind == dock::Kind::Lume) item.running = managerOpen;
         // Explorer can hide one of the two layered Dock windows while
@@ -1297,6 +1340,12 @@ struct DockSession::Impl {
                 !item.target.empty() ? item.target : item.path;
             ActiveDock().RecordAppClick(index, target);
             if (!dock_sources::ActivateProgram(target, prefs.animation, item.appId)) {
+                // Do not launch a second copy while the legacy pin is being
+                // resolved against the registered default shortcut.
+                if (item.appId.empty() && resolvingDefaultIds.valid() && defaultIdPaths.count(pathKey(item.path))) {
+                    SetTimer(helper, SettleTimer, 100, nullptr);
+                    return;
+                }
                 if (dock_sources::IsWindowsSettings(target)) OpenOrganizerTarget(L"ms-settings:");
                 else OpenDesktopApplication(OrganizerWide(item.path));
             }

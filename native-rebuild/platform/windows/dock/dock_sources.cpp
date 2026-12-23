@@ -50,6 +50,10 @@ std::wstring StringProperty(IPropertyStore& store, REFPROPERTYKEY key) {
     PropVariantClear(&value);
     return result;
 }
+std::string AppIdKey(std::wstring_view appId) {
+    // Unlike paths, application IDs are opaque. Preserve spelling and case.
+    return OrganizerUtf8(appId);
+}
 std::wstring HostedSettings(HWND frame, DWORD hostPid, const std::wstring& appId) {
     if (WindowsSettingsImage().empty()) return {};
     // A minimized Settings frame still carries its ID when its CoreWindow detaches.
@@ -218,7 +222,7 @@ std::vector<Window> Windows() {
         const bool folder = explorer && (wcscmp(name, L"CabinetWClass") == 0 || wcscmp(name, L"ExploreWClass") == 0);
         // Explorer already groups its special locations by their canonical
         // Shell target. Settings retains its existing ms-settings: launch path.
-        auto appId = hosted || folder ? std::string{} : PathKey(OrganizerUtf8(rawId));
+        auto appId = hosted || folder ? std::string{} : AppIdKey(rawId);
         auto label = !appId.empty() ? RelaunchName(*properties.Get()) : std::string{};
         auto iconPath = !appId.empty() ? RelaunchIcon(*properties.Get()) : std::string{};
         state.first->push_back({window, dock::ProgramKey(*normalized, appId, PathKey), *normalized,
@@ -253,16 +257,53 @@ std::vector<std::string> DesktopPaths() {
     return paths;
 }
 
-dock::ProgramIdentity ShortcutIdentity(const std::string& path) {
-    dock::ProgramIdentity result{path, {}};
-    const auto wide = OrganizerWide(path);
-    if (!EndsWithLnk(wide)) return result;
+namespace {
+ComPtr<IShellLinkW> LoadShortcut(const std::wstring& path) {
+    if (!EndsWithLnk(path)) return {};
     ComPtr<IShellLinkW> link;
     ComPtr<IPersistFile> file;
     if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) ||
-        FAILED(link.As(&file)) || FAILED(file->Load(wide.c_str(), STGM_READ))) return result;
+        FAILED(link.As(&file)) || FAILED(file->Load(path.c_str(), STGM_READ))) return {};
+    return link;
+}
+
+std::string ShortcutAppId(IShellLinkW& link) {
     ComPtr<IPropertyStore> store;
-    if (SUCCEEDED(link.As(&store))) result.appId = PathKey(OrganizerUtf8(StringProperty(*store.Get(), PKEY_AppUserModel_ID)));
+    return SUCCEEDED(link.QueryInterface(IID_PPV_ARGS(&store))) ?
+        AppIdKey(StringProperty(*store.Get(), PKEY_AppUserModel_ID)) : std::string{};
+}
+
+// Read only registered Start-menu and desktop shortcuts, and keep the lookup
+// bounded. Abort rather than inferring uniqueness from an incomplete list.
+template<class Visitor>
+bool VisitInstalledShortcuts(Visitor visit) {
+    unsigned visited = 0;
+    bool complete = true;
+    for (const auto& folder : {KnownFolder(FOLDERID_Programs), KnownFolder(FOLDERID_CommonPrograms)}) {
+        if (folder.empty()) continue;
+        std::error_code ec;
+        for (std::filesystem::recursive_directory_iterator it(folder, std::filesystem::directory_options::skip_permission_denied, ec), end;
+             !ec && it != end; it.increment(ec)) {
+            if (visited++ == 4096) return false;
+            const auto path = it->path().wstring();
+            if (EndsWithLnk(path) && !visit(path)) return false;
+        }
+        if (ec) complete = false;
+    }
+    for (const auto& path : DesktopPaths()) {
+        if (visited++ == 4096) return false;
+        const auto wide = OrganizerWide(path);
+        if (EndsWithLnk(wide) && !visit(wide)) return false;
+    }
+    return complete;
+}
+}  // namespace
+
+dock::ProgramIdentity ShortcutIdentity(const std::string& path) {
+    dock::ProgramIdentity result{path, {}};
+    const auto link = LoadShortcut(OrganizerWide(path));
+    if (!link) return result;
+    result.appId = ShortcutAppId(*link.Get());
     wchar_t target[MAX_PATH * 4]{};
     if (SUCCEEDED(link->GetPath(target, ARRAYSIZE(target), nullptr, 0)) && target[0]) {
         if (const auto normalized = organizer::NormalizeLocalPath(OrganizerUtf8(target))) result.path = *normalized;
@@ -287,20 +328,47 @@ std::optional<std::string> InstalledAppShortcut(std::string_view appId) {
     if (appId.empty()) return {};
     // Resolve only when pinning. Reuse the actual installed link (including
     // its arguments/profile and icon), rather than launching a browser host.
-    for (const auto& folder : {KnownFolder(FOLDERID_Programs), KnownFolder(FOLDERID_CommonPrograms)}) {
-        if (folder.empty()) continue;
-        std::error_code ec;
-        for (std::filesystem::recursive_directory_iterator it(folder, std::filesystem::directory_options::skip_permission_denied, ec), end;
-             !ec && it != end; it.increment(ec)) {
-            const auto path = it->path().wstring();
-            if (!EndsWithLnk(path)) continue;
-            const auto normalized = organizer::NormalizeLocalPath(OrganizerUtf8(path));
-            if (normalized && ShortcutIdentity(*normalized).appId == appId) return normalized;
-        }
-    }
-    for (const auto& path : DesktopPaths())
-        if (ShortcutIdentity(path).appId == appId) return path;
-    return {};
+    std::optional<std::string> match;
+    VisitInstalledShortcuts([&](const std::wstring& path) {
+        const auto link = LoadShortcut(path);
+        if (link && ShortcutAppId(*link.Get()) == appId)
+            match = organizer::NormalizeLocalPath(OrganizerUtf8(path));
+        return !match.has_value();
+    });
+    return match;
+}
+
+std::map<std::string, std::string> DefaultInstalledAppIds(const std::set<std::string>& executableKeys) {
+    // A no-argument pin of an executable can reuse that program's exact
+    // registered launch identity. App/proxy shortcut arguments never qualify.
+    const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (FAILED(initialized)) return {};
+    struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
+    std::map<std::string, std::string> defaults;
+    const bool complete = VisitInstalledShortcuts([&](const std::wstring& path) {
+        const auto link = LoadShortcut(path);
+        wchar_t image[MAX_PATH * 4]{}, expanded[MAX_PATH * 4]{};
+        if (!link || link->GetPath(image, ARRAYSIZE(image), nullptr, SLGP_RAWPATH) != S_OK || !image[0]) return true;
+        const auto size = ExpandEnvironmentStringsW(image, expanded, ARRAYSIZE(expanded));
+        if (!size || size > ARRAYSIZE(expanded)) return true;
+        const auto normalized = organizer::NormalizeLocalPath(OrganizerUtf8(expanded));
+        if (!normalized) return true;
+        const auto key = PathKey(*normalized);
+        if (!executableKeys.count(key)) return true;
+        ComPtr<IPropertyStore> store;
+        if (FAILED(link.As(&store))) return true;
+        PROPVARIANT args{};
+        const bool noArgs = SUCCEEDED(store->GetValue(PKEY_Link_Arguments, &args)) &&
+            (args.vt == VT_EMPTY || (args.vt == VT_LPWSTR && args.pwszVal && !*args.pwszVal));
+        PropVariantClear(&args);
+        if (!noArgs) return true;
+        const auto appId = AppIdKey(StringProperty(*store.Get(), PKEY_AppUserModel_ID));
+        if (appId.empty()) return true;
+        const auto [found, inserted] = defaults.emplace(key, appId);
+        if (!inserted && found->second != appId) found->second.clear();  // ambiguous
+        return true;
+    });
+    return complete ? std::move(defaults) : std::map<std::string, std::string>{};
 }
 
 std::vector<dock::RunningApp> RunningApps() {
