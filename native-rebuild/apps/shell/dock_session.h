@@ -13,6 +13,8 @@
 #include <optional>
 #include <string>
 
+namespace lume::platform::windows::window_layer { struct Context; }
+
 namespace lume::shell {
 struct NowPlaying {
     std::string app;  // AppUserModelID of the playing program (often its exe name)
@@ -49,6 +51,7 @@ public:
     // Re-reads running programs and the manager state (Lume's dot).
     void Refresh();
     void SetGameIdle(bool idle, bool protectDockEdge = false);
+    void ObserveFullscreenEdge(const platform::windows::window_layer::Context&, bool protectDockEdge);
     // Opens or closes the launchpad; false when the Dock is not running.
     bool ToggleLaunchpad();
     const dock::Preferences& Snapshot() const;

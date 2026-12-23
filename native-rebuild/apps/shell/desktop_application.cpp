@@ -1250,6 +1250,7 @@ struct DesktopApplication::State {
         const bool covered=gamePolicy.InFront() && manager && IsWindowVisible(manager) &&
             GetWindowRect(manager,&bounds) && GetWindowRect(state.foreground,&front) && window_layer::Covers(front,bounds);
         const bool protectDockEdge=gamePolicy.ProtectsDockEdge(state);
+        dock.ObserveFullscreenEdge(state,protectDockEdge);
         if(desiredGameIdle!=idle || managerCovered!=covered || desiredDockEdgeProtected!=protectDockEdge) {
             desiredGameIdle=idle;managerCovered=covered;desiredDockEdgeProtected=protectDockEdge;Wake();
         }
