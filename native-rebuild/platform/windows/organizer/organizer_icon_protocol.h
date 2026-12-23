@@ -6,10 +6,10 @@ namespace lume::platform::windows::organizer_icon_ipc {
 constexpr std::uint32_t ContextMenuFinishedMessage=0x8000u+0x6c3u;
 constexpr long DockPreparing=0,DockShowing=1,DockCanceled=2;
 constexpr std::uint32_t Magic=0x4c554943;
-constexpr std::uint32_t Version=4;
+constexpr std::uint32_t Version=5;
 constexpr std::size_t MaxShellContextPaths=256;
 constexpr std::size_t MaxPath=32768,MaxSide=256,MaxPixels=MaxSide*MaxSide;
-enum class Operation:std::uint32_t { Extract,ShellContextMenu,DockContextMenu };
+enum class Operation:std::uint32_t { Extract,ShellContextMenu,DockContextMenu,ExtractMediaThumbnail };
 enum class Result:std::uint32_t { Pending,Missing,Ready };
 struct Message {
     std::uint32_t magic=Magic,version=Version;
