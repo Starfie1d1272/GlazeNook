@@ -45,7 +45,6 @@ class GlassScene {
   ComPtr<ID3D11PixelShader> blit, clear;
   ComPtr<ID3D11BlendState> blend;
   std::unordered_map<HWND, std::unique_ptr<Layer>> layers;
-  std::unordered_map<HWND, ULONGLONG> retryAfter;
   // Wakes this scene when a glass below it redraws.
   std::unordered_map<std::shared_ptr<GlassCaptureRegistry::SurfaceFeed>,
       std::shared_ptr<lume_glass::FrameNotifications::Subscription>> feedSubscriptions;
@@ -171,19 +170,15 @@ class GlassScene {
   Layer* OpenLayer(HWND hwnd) {
     auto found = layers.find(hwnd);
     if (found != layers.end()) return found->second.get();
-    if (retryAfter[hwnd] > GetTickCount64() || !graphics) return nullptr;
+    if (!graphics) return nullptr;
     auto capture = g_glassCaptureRegistry.AcquireCapture(hwnd, graphics);
-    if (!capture) {
-      retryAfter[hwnd] = GetTickCount64() + 1000;
-      return nullptr;
-    }
+    if (!capture) return nullptr;
     auto layer = std::make_unique<Layer>();
     layer->openedAt = GetTickCount64();
     layer->capture = std::move(capture);
     layer->subscription = layer->capture->notifications->Subscribe(wake);
     auto* result = layer.get();
     layers.emplace(hwnd, std::move(layer));
-    retryAfter.erase(hwnd);
     return result;
   }
 
@@ -293,10 +288,6 @@ public:
     }
     for (auto it = layers.begin(); it != layers.end();) {
       if (!IsWindow(it->first) || GetTickCount64() - it->second->lastUsed > 500) it = layers.erase(it);
-      else ++it;
-    }
-    for (auto it = retryAfter.begin(); it != retryAfter.end();) {
-      if (!IsWindow(it->first)) it = retryAfter.erase(it);
       else ++it;
     }
     // Retirement only enqueues the unused captures. The cleanup worker closes

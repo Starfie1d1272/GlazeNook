@@ -1,4 +1,5 @@
 #include "platform/windows/material/capture_compatibility.h"
+#include "platform/windows/material/capture_recovery.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -44,13 +45,54 @@ void ExpectCompatibilityFailure(Action&& action, HRESULT error, const char* text
 
 int main() {
     constexpr HRESULT disabledService = HRESULT_FROM_WIN32(ERROR_SERVICE_DISABLED);
-    ExpectCompatibilityFailure([disabledService] { lume_glass::StopOnPersistentCaptureFailure(disabledService); },
-                               disabledService,"disabled CaptureService stops automatic capture retries");
     const auto* details = lume_glass::PersistentCaptureFailureDetails(disabledService);
     Expect(details && std::string(details).find("reason=capture-service-disabled") != std::string::npos,
            "diagnostics identify the disabled capture service");
     for (const HRESULT ordinary : {E_FAIL, HRESULT_FROM_WIN32(ERROR_TIMEOUT), E_ACCESSDENIED})
-        lume_glass::StopOnPersistentCaptureFailure(ordinary);
+        Expect(!lume_glass::PersistentCaptureFailureDetails(ordinary), "ordinary failures are not permanent service failures");
+
+    // Replay the reported failure: several scenes request the same source
+    // every 250 ms for ten minutes, or different sources during an RPC outage.
+    const lume_glass::CaptureTarget target{1,2,3,4};
+    auto attempts = [&](std::uint32_t error, bool sameWindow) {
+        lume_glass::CaptureRecovery<int> recovery;
+        unsigned count = 0;
+        for (std::uint64_t now = 0; now < 600000; now += 250) {
+            for (int scene = 1; scene <= 5; ++scene) {
+                const int window = sameWindow ? 1 : scene;
+                if (!recovery.CanStart(window, target, now)) continue;
+                recovery.Starting(window);
+                ++count;
+                recovery.Failed(window, target, error, now);
+            }
+        }
+        return count;
+    };
+    Expect(attempts(0xc000000du, true) == 2, "rejected source stops across shared consumers");
+    Expect(attempts(0x80004005u, true) == 8, "generic source backoff remains bounded");
+    for (const auto error : {0x80080005u, 0x80010108u, 0x800706bau})
+        Expect(attempts(error, false) == 3, "service outage is shared across different sources");
+    Expect(attempts(0x80070422u, false) == 1, "disabled service immediately stops new captures");
+
+    lume_glass::CaptureRecovery<int> recovery;
+    recovery.Failed(1, target, 0xc000000du, 0);
+    recovery.Failed(1, target, 0xc000000du, 1000);
+    Expect(!recovery.CanStart(1, target, 60000) && recovery.CanStart(2, target, 60000),
+           "rejected source cannot disable healthy windows");
+    recovery.Failed(2, target, 0x80080005u, 60000);
+    recovery.FrameReady(3);
+    Expect(!recovery.CanStart(3, target, 89999) && recovery.CanStart(3, target, 90000),
+           "already active source cannot reset global service cooldown");
+    recovery.Starting(3);
+    recovery.Failed(2, target, 0x80080005u, 90001);
+    Expect(!recovery.CanStart(4, target, 90001), "in-flight errors cannot open a second recovery probe");
+    recovery.Prune([](int window) { return window != 3; });
+    Expect(recovery.CanStart(4, target, 90001), "destroyed probe cannot stall recovery");
+    recovery.Starting(4);
+    recovery.FrameReady(4);
+    Expect(recovery.CanStart(5, target, 90001), "first frame from recovery probe restores service");
+    recovery.Reset();
+    Expect(recovery.CanStart(1, target, 90002), "display/resume reset permits rejected targets to retry");
 
     unsigned resources=0;
     volatile bool available=false, queryFailure=true;
