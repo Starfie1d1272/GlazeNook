@@ -45,6 +45,7 @@ bool SetMute(bool muted);
 bool SetOutput(const std::wstring& id);
 bool SetBrightness(const std::wstring& display, int percent);
 enum class TrayPlacement { Above, Below, Left, Right };
-// Opens the native notification overflow next to an anchor in screen pixels.
-bool OpenTrayOverflow(POINT anchor, TrayPlacement placement = TrayPlacement::Below);
+// Toggle Explorer’s native overflow. The anchor is in physical screen pixels;
+// use the Dock monitor even when the gap crosses a monitor boundary.
+bool ToggleTrayOverflow(POINT anchor, TrayPlacement placement = TrayPlacement::Below, HMONITOR targetMonitor = nullptr);
 }  // namespace lume::platform::windows::control_center
