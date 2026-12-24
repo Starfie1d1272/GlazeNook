@@ -5,6 +5,9 @@
 #include "platform/windows/shell_location.h"
 #include <windows.h>
 #include <appmodel.h>
+#include <appxpackaging.h>
+#include <shlwapi.h>
+#include "platform/windows/widget_ui/windows_theme.h"
 #include <propsys.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -14,6 +17,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cwchar>
+#include <cstring>
 #include <filesystem>
 #include <string_view>
 #include <vector>
@@ -40,23 +44,57 @@ HANDLE Inherited(const wchar_t* argument) {
     if(!end||*end||!value||value>UINTPTR_MAX)return nullptr;
     return reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(value));
 }
-bool CopyPixels(IWICImagingFactory* factory,IWICBitmapSource* source,Message& message) {
+bool CopyPixels(IWICImagingFactory* factory,IWICBitmapSource* source,Message& message,bool thumbnail=false,bool nativeIcon=false) {
     Com<IWICFormatConverter> converted;
     UINT width=0,height=0;
-    if(FAILED(source->GetSize(&width,&height))||!width||!height||width>MaxSide||height>MaxSide||
+    if(FAILED(source->GetSize(&width,&height))||!width||!height||width>1024||height>1024||
        FAILED(factory->CreateFormatConverter(converted.Put()))||
        FAILED(converted->Initialize(source,GUID_WICPixelFormat32bppPBGRA,
-            WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom))||
-       FAILED(converted->CopyPixels(nullptr,width*4,width*height*4,
-            reinterpret_cast<BYTE*>(message.pixels))))return false;
+            WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))return false;
+    std::vector<std::uint32_t> pixels(static_cast<std::size_t>(width)*height);
+    if(FAILED(converted->CopyPixels(nullptr,width*4,width*height*4,reinterpret_cast<BYTE*>(pixels.data()))))return false;
     bool visible=false;
-    for(std::size_t i=0;i<static_cast<std::size_t>(width)*height;++i) {
-        const auto color=message.pixels[i],alpha=color>>24;
+    unsigned left=width,top=height,right=0,bottom=0;
+    for(unsigned y=0;y<height;++y)for(unsigned x=0;x<width;++x) {
+        const auto color=pixels[y*width+x],alpha=color>>24;
         if(((color>>16)&255)>alpha||((color>>8)&255)>alpha||(color&255)>alpha)return false;
         visible=visible||alpha!=0;
+        if(alpha<48)continue;
+        left=std::min(left,x);top=std::min(top,y);right=std::max(right,x+1);bottom=std::max(bottom,y+1);
     }
     if(!visible)return false;
-    message.width=width;message.height=height;return true;
+    // Measure at source resolution. A 300px tile may contain only 96px
+    // of art. Keep the original samples until the canvas draws the icon.
+    const auto artwork=right>left&&bottom>top?std::max(right-left,bottom-top):0u;
+    if(!thumbnail&&artwork&&artwork*100<std::max(width,height)*86) {
+        const unsigned pad=std::max(1u,artwork/32);
+        left=left>pad?left-pad:0;top=top>pad?top-pad:0;
+        right=std::min(width,right+pad);bottom=std::min(height,bottom+pad);
+    } else {
+        left=top=0;right=width;bottom=height;
+    }
+    const unsigned w=right-left,h=bottom-top,longest=std::max(w,h);
+    const bool nativeCrop=nativeIcon&&longest<std::max(width,height);
+    if(longest<=MaxSide&&!nativeCrop) {
+        for(unsigned y=0;y<h;++y)
+            std::copy_n(pixels.data()+(top+y)*width+left,w,message.pixels+y*w);
+        message.width=w;message.height=h;
+        return true;
+    }
+    // Respect the IPC bound and retain the existing sizing for padded native resources.
+    const unsigned side=longest>MaxSide?static_cast<unsigned>(MaxSide):message.requestedSide;
+    const auto outWidth=std::max(1u,(w*side+longest/2)/longest);
+    const auto outHeight=std::max(1u,(h*side+longest/2)/longest);
+    Com<IWICBitmap> bitmap;Com<IWICBitmapScaler> scaler;
+    for(unsigned y=0;y<h;++y)
+        std::memmove(pixels.data()+y*w,pixels.data()+(top+y)*width+left,w*sizeof(pixels[0]));
+    if(FAILED(factory->CreateBitmapFromMemory(w,h,GUID_WICPixelFormat32bppPBGRA,w*4,
+            w*h*4,reinterpret_cast<BYTE*>(pixels.data()),bitmap.Put()))||
+       FAILED(factory->CreateBitmapScaler(scaler.Put()))||
+       FAILED(scaler->Initialize(bitmap.value,outWidth,outHeight,WICBitmapInterpolationModeFant))||
+       FAILED(scaler->CopyPixels(nullptr,outWidth*4,outWidth*outHeight*4,reinterpret_cast<BYTE*>(message.pixels))))return false;
+    message.width=outWidth;message.height=outHeight;
+    return true;
 }
 bool ShellImage(IWICImagingFactory* factory,const wchar_t* path,Message& message,bool thumbnail=false) {
 #ifdef LUME_ICON_TEST_FIXTURE
@@ -70,6 +108,8 @@ bool ShellImage(IWICImagingFactory* factory,const wchar_t* path,Message& message
         const auto attributes=GetFileAttributesW(path);
         const bool folder=attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_DIRECTORY);
         flags=folder?SIIGBF_RESIZETOFIT:SIIGBF_ICONONLY;
+        if(lume::platform::windows::IsAppsFolderItem(path))
+            flags=static_cast<SIIGBF>(SIIGBF_ICONONLY|SIIGBF_BIGGERSIZEOK);
     }
     // Match the original organizer: the shell item owns custom shortcut icon
     // indexes and folder artwork. SHGFI_ICON bakes in a shortcut arrow and
@@ -78,13 +118,13 @@ bool ShellImage(IWICImagingFactory* factory,const wchar_t* path,Message& message
         FAILED(image->GetImage({static_cast<LONG>(message.requestedSide),
             static_cast<LONG>(message.requestedSide)},flags,&bitmap.value))||!bitmap.value)return false;
     if(SUCCEEDED(factory->CreateBitmapFromHBITMAP(bitmap.value,nullptr,
-        WICBitmapUsePremultipliedAlpha,source.Put()))&&CopyPixels(factory,source.value,message))return true;
+        WICBitmapUsePremultipliedAlpha,source.Put()))&&CopyPixels(factory,source.value,message,thumbnail))return true;
     // Some folder thumbnail providers return straight-alpha pixels. Keep the
     // usual Shell icon bytes unchanged, but normalize that representation
     // when the premultiplied validation fails.
     Com<IWICBitmap> straightAlpha;
     return SUCCEEDED(factory->CreateBitmapFromHBITMAP(bitmap.value,nullptr,
-        WICBitmapUseAlpha,straightAlpha.Put()))&&CopyPixels(factory,straightAlpha.value,message);
+        WICBitmapUseAlpha,straightAlpha.Put()))&&CopyPixels(factory,straightAlpha.value,message,thumbnail);
 }
 bool ResourceIcon(IWICImagingFactory* factory,const wchar_t* path,int index,Message& message,bool localOnly=false) {
     wchar_t expanded[MaxPath]{};
@@ -99,7 +139,7 @@ bool ResourceIcon(IWICImagingFactory* factory,const wchar_t* path,int index,Mess
     Icon icon;Com<IWICBitmap> source;
     return SUCCEEDED(SHDefExtractIconW(expanded,index,0,&icon.value,nullptr,message.requestedSide))&&icon.value&&
         SUCCEEDED(factory->CreateBitmapFromHICON(icon.value,source.Put()))&&
-        CopyPixels(factory,source.value,message);
+        CopyPixels(factory,source.value,message,false,true);
 }
 bool HasExtension(const wchar_t* path,const wchar_t* extension) {
     const auto* dot=wcsrchr(path,L'.');
@@ -146,55 +186,139 @@ std::wstring ItemString(IShellItem2* item, REFPROPERTYKEY key) {
     CoTaskMemFree(raw);
     return result;
 }
-// These Windows Shell property names are registered on AppsFolder items,
-// but their PROPERTYKEY constants are not exposed by all SDKs.
-bool AppPackageLogo(IWICImagingFactory* factory,Message& message) {
-    Com<IShellItem2> item;
-    if(FAILED(SHCreateItemFromParsingName(message.path,nullptr,IID_PPV_ARGS(item.Put()))))return false;
-    PROPERTYKEY fullNameKey{},logoKey{};
-    if(FAILED(PSGetPropertyKeyFromName(L"System.AppUserModel.PackageFullName",&fullNameKey))||
-       FAILED(PSGetPropertyKeyFromName(L"System.Tile.Square150x150LogoPath",&logoKey)))return false;
-    const auto fullName=ItemString(item.value,fullNameKey);
-    if(fullName.empty())return false;
-    wchar_t packageRoot[MaxPath]{};
-    UINT32 length=static_cast<UINT32>(MaxPath);
-    if(GetPackagePathByFullName(fullName.c_str(),&length,packageRoot)!=ERROR_SUCCESS||
-       length<4||packageRoot[1]!=L':'||packageRoot[2]!=L'\\')return false;
-    const wchar_t root[]{packageRoot[0],L':',L'\\',L'\0'};
-    if(GetDriveTypeW(root)!=DRIVE_FIXED)return false;
-    const auto rootAttributes=GetFileAttributesW(packageRoot);
-    if(rootAttributes==INVALID_FILE_ATTRIBUTES||!(rootAttributes&FILE_ATTRIBUTE_DIRECTORY)||
-       (rootAttributes&FILE_ATTRIBUTE_REPARSE_POINT))return false;
-
-    // The registered tile asset does not depend on Shell image-list sizes or
-    // cache availability. Never decode anything outside the installed package.
-    const auto logo=ItemString(item.value,logoKey);
-    if(logo.empty()||logo.find_first_of(L":<>|\"?*")!=std::wstring::npos||
-       logo.front()==L'\\'||logo.front()==L'/')return false;
-    const std::filesystem::path relative(logo);
-    if(relative.has_root_path()||_wcsicmp(relative.extension().c_str(),L".png")!=0)return false;
-    auto path=std::filesystem::path(packageRoot);
+using Path=std::filesystem::path;
+// Manifest paths are relative to the installed package. Validate every
+// component, including the actual qualified file (the base may not exist).
+bool PackageFile(const Path& root,const Path& relative) {
+    if(relative.empty()||relative.has_root_path()||
+       relative.native().find_first_of(L":<>|\"?*")!=std::wstring::npos)return false;
+    auto path=root;
     for(const auto& part:relative) {
         if(part.empty()||part==L"."||part==L".."||part.native().back()==L'.'||part.native().back()==L' ')return false;
         path/=part;
         const auto attributes=GetFileAttributesW(path.c_str());
         if(attributes==INVALID_FILE_ATTRIBUTES||(attributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE)))return false;
     }
-    Com<IWICBitmapDecoder> decoder;Com<IWICBitmapFrameDecode> frame;Com<IWICBitmapScaler> scaled;
-    UINT width=0,height=0;
-    if(FAILED(factory->CreateDecoderFromFilename(path.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnDemand,decoder.Put()))||
-       FAILED(decoder->GetFrame(0,frame.Put()))||FAILED(frame->GetSize(&width,&height))||
-       !width||!height||width>1024||height>1024)return false;
-    if(width<=message.requestedSide&&height<=message.requestedSide)return CopyPixels(factory,frame.value,message);
-    const auto largest=std::max(width,height);
-    const auto side=message.requestedSide;
-    return SUCCEEDED(factory->CreateBitmapScaler(scaled.Put()))&&
-        SUCCEEDED(scaled->Initialize(frame.value,std::max(1u,width*side/largest),std::max(1u,height*side/largest),
-                                     WICBitmapInterpolationModeFant))&&CopyPixels(factory,scaled.value,message);
+    const auto attributes=GetFileAttributesW(path.c_str());
+    return attributes!=INVALID_FILE_ATTRIBUTES&&!(attributes&FILE_ATTRIBUTE_DIRECTORY);
+}
+Path AppListLogo(const Path& root,std::wstring_view id) {
+    const Path manifest=L"AppxManifest.xml";
+    if(!PackageFile(root,manifest))return {};
+    Com<IStream> stream;
+    Com<IAppxFactory> factory;
+    Com<IAppxManifestReader> reader;
+    Com<IAppxManifestApplicationsEnumerator> apps;
+    BOOL more=FALSE;
+    if(FAILED(SHCreateStreamOnFileEx((root/manifest).c_str(),STGM_READ|STGM_SHARE_DENY_NONE,0,FALSE,nullptr,stream.Put()))||
+       FAILED(CoCreateInstance(__uuidof(AppxFactory),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(factory.Put())))||
+       FAILED(factory->CreateManifestReader(stream.value,reader.Put()))||
+       FAILED(reader->GetApplications(apps.Put()))||FAILED(apps->GetHasCurrent(&more)))return {};
+    while(more) {
+        Com<IAppxManifestApplication> app;
+        if(FAILED(apps->GetCurrent(app.Put())))break;
+        PWSTR appId=nullptr;
+        const bool matches=SUCCEEDED(app->GetAppUserModelId(&appId))&&appId&&id==appId;
+        CoTaskMemFree(appId);
+        if(matches) {
+            PWSTR logo=nullptr;
+            Path result;
+            if(SUCCEEDED(app->GetStringValue(L"Square44x44Logo",&logo))&&logo)result=logo;
+            CoTaskMemFree(logo);
+            return result;
+        }
+        if(FAILED(apps->MoveNext(&more)))break;
+    }
+    return {};
+}
+bool ReadLogo(IWICImagingFactory* factory,Message& message,const Path& root,const Path& file) {
+    if(!PackageFile(root,file))return false;
+    Com<IWICBitmapDecoder> decoder;
+    Com<IWICBitmapFrameDecode> frame;
+    return SUCCEEDED(factory->CreateDecoderFromFilename((root/file).c_str(),nullptr,GENERIC_READ,
+        WICDecodeMetadataCacheOnDemand,decoder.Put()))&&SUCCEEDED(decoder->GetFrame(0,frame.Put()))&&
+        CopyPixels(factory,frame.value,message);
+}
+bool TargetLogo(IWICImagingFactory* factory,Message& message,const Path& root,const Path& logo) {
+    if(logo.empty())return false;
+    const auto extension=logo.extension().wstring();
+    if(_wcsicmp(extension.c_str(),L".png")&&_wcsicmp(extension.c_str(),L".jpg")&&
+       _wcsicmp(extension.c_str(),L".jpeg"))return false;
+    const auto stem=logo.parent_path()/logo.stem();
+    const bool light=lume::platform::windows::ThemeRegistryValue(L"SystemUsesLightTheme",0)!=0;
+    // Choose the smallest suitable unplated asset before a plated icon;
+    // the final renderer scales the preserved samples. Missing/small assets
+    // defer to the Shell's resource resolution rather than guessing other IDs.
+    for(const auto* form:{L"_altform-lightunplated",L"_altform-unplated",L""}) {
+        if(!light&&wcscmp(form,L"_altform-lightunplated")==0)continue;
+        for(unsigned size:{16u,20u,24u,30u,32u,36u,40u,44u,48u,60u,64u,72u,80u,96u,128u,256u}) {
+            if(size<message.requestedSide)continue;
+            const auto file=stem.wstring()+L".targetsize-"+std::to_wstring(size)+form+extension;
+            if(ReadLogo(factory,message,root,file))return true;
+        }
+    }
+    return false;
+}
+bool AppIcon(IWICImagingFactory* factory,Message& message) {
+    using namespace lume::platform::windows;
+#ifdef LUME_ICON_TEST_FIXTURE
+    const Path fixture(message.path);
+    if(fixture.filename()==L"test.appxlogo")
+        return TargetLogo(factory,message,fixture.parent_path(),L"Brand.png")||
+            ReadLogo(factory,message,fixture.parent_path(),L"Tile.png");
+#endif
+    const auto shell=[&]{return ShellImage(factory,message.path,message);};
+    Com<IShellItem2> item;
+    PROPERTYKEY key{};
+    if(FAILED(SHCreateItemFromParsingName(message.path,nullptr,IID_PPV_ARGS(item.Put())))||
+       FAILED(PSGetPropertyKeyFromName(L"System.AppUserModel.PackageFullName",&key)))return shell();
+    const auto fullName=ItemString(item.value,key);
+    wchar_t packageRoot[MaxPath]{};
+    UINT32 length=static_cast<UINT32>(MaxPath);
+    if(fullName.empty()||GetPackagePathByFullName(fullName.c_str(),&length,packageRoot)!=ERROR_SUCCESS||
+       length<4||packageRoot[1]!=L':'||packageRoot[2]!=L'\\')return shell();
+    const wchar_t drive[]{packageRoot[0],L':',L'\\',L'\0'};
+    if(GetDriveTypeW(drive)!=DRIVE_FIXED)return shell();
+    const auto attributes=GetFileAttributesW(packageRoot);
+    if(attributes==INVALID_FILE_ATTRIBUTES||!(attributes&FILE_ATTRIBUTE_DIRECTORY)||
+       (attributes&FILE_ATTRIBUTE_REPARSE_POINT))return shell();
+    // Allow Windows to resolve high-contrast and resource-pack variants.
+    HIGHCONTRASTW contrast{sizeof(contrast)};
+    if(SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0)&&
+       (contrast.dwFlags&HCF_HIGHCONTRASTON)&&shell())return true;
+    const auto logo=AppListLogo(packageRoot,std::wstring_view(message.path).substr(AppsFolderPrefix.size()));
+    if(TargetLogo(factory,message,packageRoot,logo))return true;
+    // Keep the best available artwork if the Shell can only return a small
+    // image. All fallbacks still belong to this same registered application.
+    std::vector<std::uint32_t> best;
+    unsigned width=0,height=0;
+    const auto remember=[&] {
+        if(std::max(message.width,message.height)<=std::max(width,height))return;
+        width=message.width;height=message.height;
+        best.assign(message.pixels,message.pixels+static_cast<std::size_t>(width)*height);
+    };
+    if(shell()) {
+        if(std::max(message.width,message.height)>=message.requestedSide)return true;
+        remember();
+    }
+    if(!logo.empty()&&ReadLogo(factory,message,packageRoot,logo)) {
+        if(std::max(message.width,message.height)>=message.requestedSide)return true;
+        remember();
+    }
+    if(SUCCEEDED(PSGetPropertyKeyFromName(L"System.Tile.Square150x150LogoPath",&key))) {
+        const Path tile=ItemString(item.value,key);
+        if(_wcsicmp(tile.extension().c_str(),L".png")==0&&ReadLogo(factory,message,packageRoot,tile))remember();
+    }
+    if(best.empty())return false;
+    std::copy(best.begin(),best.end(),message.pixels);message.width=width;message.height=height;
+    return true;
 }
 bool ExtractImage(IWICImagingFactory* factory,Message& message) {
     using namespace lume::platform::windows;
-    if (IsAppsFolderItem(message.path)) return AppPackageLogo(factory,message)||ShellImage(factory,message.path,message);
+#ifdef LUME_ICON_TEST_FIXTURE
+    if(HasExtension(message.path,L".appxlogo"))return AppIcon(factory,message);
+#endif
+    if(IsAppsFolderItem(message.path))return AppIcon(factory,message);
     if (_wcsicmp(message.path, WindowsSettingsImage().c_str()) == 0) {
         const auto app = std::wstring(L"shell:AppsFolder\\") + WindowsSettingsAppId;
         if (ShellImage(factory, app.c_str(), message)) return true;
@@ -214,42 +338,12 @@ bool ExtractImage(IWICImagingFactory* factory,Message& message) {
             if(hasCustom&&ResourceIcon(factory,icon,index,message))return true;
             if(!hasCustom&&hasTarget&&NativeAppIcon(target)&&ResourceIcon(factory,target,0,message))return true;
             if(ShellImage(factory,message.path,message))return true;
-            return hasTarget&&(ShellImage(factory,target,message)||ResourceIcon(factory,target,0,message));
+            return hasTarget&&(ShellImage(factory,target,message)||((hasCustom||!NativeAppIcon(target))&&ResourceIcon(factory,target,0,message)));
         }
     }
     if(HasExtension(message.path,L".url")&&InternetShortcutIcon(factory,message))return true;
-    if(NativeAppIcon(message.path)&&ResourceIcon(factory,message.path,0,message))return true;
+    if(NativeAppIcon(message.path))return ResourceIcon(factory,message.path,0,message)||ShellImage(factory,message.path,message);
     return ShellImage(factory,message.path,message)||ResourceIcon(factory,message.path,0,message);
-}
-void NormalizeArtwork(IWICImagingFactory* factory,Message& message) {
-    const unsigned width=message.width,height=message.height,side=message.requestedSide;
-    unsigned left=width,top=height,right=0,bottom=0;
-    for(unsigned y=0;y<height;++y)for(unsigned x=0;x<width;++x) {
-        if((message.pixels[y*width+x]>>24)<48)continue;
-        left=std::min(left,x);top=std::min(top,y);right=std::max(right,x+1);bottom=std::max(bottom,y+1);
-    }
-    if(right<=left||bottom<=top)return;
-    const auto artwork=std::max(right-left,bottom-top);
-    const auto canvas=std::max(width,height);
-    if(artwork*100>=canvas*86)return;
-    // Keep a small margin for antialiasing and shadow around the visible art.
-    const unsigned pad=std::max(1u,artwork/32);
-    left=left>pad?left-pad:0;top=top>pad?top-pad:0;
-    right=std::min(width,right+pad);bottom=std::min(height,bottom+pad);
-    const unsigned cropWidth=right-left,cropHeight=bottom-top;
-    const unsigned longest=std::max(cropWidth,cropHeight);
-    const unsigned outWidth=std::max(1u,(cropWidth*side+longest/2)/longest);
-    const unsigned outHeight=std::max(1u,(cropHeight*side+longest/2)/longest);
-    Com<IWICBitmap> bitmap;Com<IWICBitmapClipper> clip;Com<IWICBitmapScaler> scaler;
-    WICRect crop{static_cast<INT>(left),static_cast<INT>(top),static_cast<INT>(cropWidth),static_cast<INT>(cropHeight)};
-    if(FAILED(factory->CreateBitmapFromMemory(width,height,GUID_WICPixelFormat32bppPBGRA,width*4,width*height*4,
-            reinterpret_cast<BYTE*>(message.pixels),bitmap.Put()))||
-       FAILED(factory->CreateBitmapClipper(clip.Put()))||FAILED(clip->Initialize(bitmap.value,&crop))||
-       FAILED(factory->CreateBitmapScaler(scaler.Put()))||
-       FAILED(scaler->Initialize(clip.value,outWidth,outHeight,WICBitmapInterpolationModeFant)))return;
-    std::vector<std::uint32_t> pixels(static_cast<std::size_t>(outWidth)*outHeight);
-    if(FAILED(scaler->CopyPixels(nullptr,outWidth*4,outWidth*outHeight*4,reinterpret_cast<BYTE*>(pixels.data()))))return;
-    std::copy(pixels.begin(),pixels.end(),message.pixels);message.width=outWidth;message.height=outHeight;
 }
 bool Extract(Message& message) {
     Com<IWICImagingFactory> factory;
@@ -257,9 +351,7 @@ bool Extract(Message& message) {
             IID_PPV_ARGS(factory.Put()))))return false;
     if(message.operation==Operation::ExtractMediaThumbnail&&LocalMedia(message.path)&&
        ShellImage(factory.value,message.path,message,true))return true;
-    if(!ExtractImage(factory.value,message))return false;
-    NormalizeArtwork(factory.value,message);
-    return true;
+    return ExtractImage(factory.value,message);
 }
 constexpr UINT ShellCommandFirst=1,ShellCommandLast=0x7fff;
 constexpr UINT DockCommandBase=0x8000;

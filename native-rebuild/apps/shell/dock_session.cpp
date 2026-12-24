@@ -203,9 +203,9 @@ struct DockSession::Impl {
     dock::TextKey pathKey = dock_sources::PathKey, searchKey = dock_sources::SearchKey;
     dock::Preferences prefs;
     std::vector<dock::ProgramIdentity> targets;
-    std::set<std::string> defaultIdPaths;
-    std::map<std::string, std::string> defaultIds;
-    std::future<std::map<std::string, std::string>> resolvingDefaultIds;
+    std::set<std::string> defaultAppPaths, pendingRunningPaths;
+    dock_sources::InstalledApps defaultApps;
+    std::future<dock_sources::InstalledApps> resolvingDefaultApps;
     std::map<std::string, std::vector<dock::ProgramIdentity>> collectionTargets;
     std::vector<dock::Item> items;
     std::string load = "fresh", error;
@@ -641,10 +641,8 @@ struct DockSession::Impl {
         }
         return cached.bitmap;
     }
-    std::wstring AppIconPath(const dock::Item& item) const {
-        return AppsFolderItem(OrganizerWide(item.appId));
-    }
     const std::string& IconPath(const dock::Item& item) const {
+        if (!item.iconPath.empty()) return item.iconPath;
         return item.kind == dock::Kind::Lume ? lumePath : item.path;
     }
     std::shared_ptr<const WidgetBitmap> Icon(const dock::Item& item) {
@@ -663,11 +661,6 @@ struct DockSession::Impl {
             break;
         default: break;
         }
-        if (!item.iconPath.empty())
-            if (const auto icon = icons.Find(OrganizerWide(item.iconPath))) return icon;
-        const auto app = AppIconPath(item);
-        if (!app.empty())
-            if (const auto icon = icons.Find(app)) return icon;
         const auto& path = IconPath(item);
         return path.empty() ? nullptr : icons.Find(OrganizerWide(path));
     }
@@ -678,9 +671,6 @@ struct DockSession::Impl {
             if (item.kind == dock::Kind::Collection) {
                 for (const auto& member : item.previewPaths) paths.push_back(OrganizerWide(member));
             } else {
-                if (!item.iconPath.empty()) paths.push_back(OrganizerWide(item.iconPath));
-                const auto app = AppIconPath(item);
-                if (!app.empty()) paths.push_back(app);
                 const auto& path = IconPath(item);
                 if (!path.empty()) paths.push_back(OrganizerWide(path));
             }
@@ -740,46 +730,53 @@ struct DockSession::Impl {
     }
     std::vector<dock::ProgramIdentity> ResolveRunningTargets(const std::vector<dock::RunningApp>& running) {
         auto resolved = targets;
-        // Old pins may be bare executables. Only resolve these when an
-        // explicitly identified window of the exact executable is present.
+        // A bare executable may have a registered name even while idle.
+        // Only adopt the ID when a window confirms the exact registration.
         std::set<std::string> rawPins;
         for (std::size_t i = 0; i < targets.size(); ++i) {
             const auto key = pathKey(prefs.pinned[i]);
             if (targets[i].appId.empty() && key.size() >= 4 && key.compare(key.size() - 4, 4, ".exe") == 0)
                 rawPins.insert(key);
         }
-        if (resolvingDefaultIds.valid() &&
-            resolvingDefaultIds.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            try { defaultIds = resolvingDefaultIds.get(); }
-            catch (...) { defaultIds.clear(); }
+        if (resolvingDefaultApps.valid() &&
+            resolvingDefaultApps.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            try { defaultApps = resolvingDefaultApps.get(); }
+            catch (...) { defaultApps.clear(); }
         }
-        if (rawPins != defaultIdPaths && !resolvingDefaultIds.valid() &&
-            std::any_of(running.begin(), running.end(), [&](const auto& app) {
-                return !app.appId.empty() && rawPins.count(pathKey(app.executable));
-            })) {
-            defaultIdPaths = rawPins;
-            defaultIds.clear();
+        if (rawPins.empty() && !resolvingDefaultApps.valid()) {
+            defaultAppPaths.clear();
+            defaultApps.clear();
+        }
+        if (!rawPins.empty() && rawPins != defaultAppPaths && !resolvingDefaultApps.valid()) {
+            defaultAppPaths = rawPins;
+            defaultApps.clear();
             try {
-                std::packaged_task<std::map<std::string, std::string>()> task(
-                    [rawPins] { return dock_sources::DefaultInstalledAppIds(rawPins); });
+                std::packaged_task<dock_sources::InstalledApps()> task(
+                    [rawPins] { return dock_sources::DefaultInstalledApps(rawPins); });
                 auto completion = task.get_future();
                 std::thread(std::move(task)).detach();
-                resolvingDefaultIds = std::move(completion);
+                resolvingDefaultApps = std::move(completion);
             } catch (...) { /* Retain the existing path-only behavior. */ }
         }
+        pendingRunningPaths.clear();
         for (std::size_t i = 0; i < resolved.size(); ++i) {
             const auto key = pathKey(prefs.pinned[i]);
             if (!resolved[i].appId.empty() || !rawPins.count(key)) continue;
-            const auto found = defaultIds.find(key);
+            const auto found = defaultApps.find(key);
+            if (found != defaultApps.end() && !found->second.name.empty()) resolved[i].name = found->second.name;
             const dock::RunningApp* match = nullptr;
             for (const auto& app : running) {
                 if (app.appId.empty() || pathKey(app.executable) != key) continue;
-                const bool registered = found != defaultIds.end() && app.appId == found->second;
+                if (resolvingDefaultApps.valid()) pendingRunningPaths.insert(key);
+                const bool registered = found != defaultApps.end() && app.appId == found->second.appId;
                 if (!app.nativePackage && !registered) continue;
                 if (match && match->appId != app.appId) { match = nullptr; break; }
                 match = &app;
             }
-            if (match) resolved[i].appId = match->appId;
+            if (match) {
+                resolved[i].appId = match->appId;
+                if (!match->name.empty()) resolved[i].name = match->name;
+            }
         }
         return resolved;
     }
@@ -1520,7 +1517,7 @@ struct DockSession::Impl {
             if (!dock_sources::ActivateProgram(target, AnimationEnabled(), item.appId)) {
                 // Do not launch a second copy while the legacy pin is being
                 // resolved against the registered default shortcut.
-                if (item.appId.empty() && resolvingDefaultIds.valid() && defaultIdPaths.count(pathKey(item.path))) {
+                if (item.appId.empty() && pendingRunningPaths.count(pathKey(item.path))) {
                     SetTimer(helper, SettleTimer, 100, nullptr);
                     return;
                 }

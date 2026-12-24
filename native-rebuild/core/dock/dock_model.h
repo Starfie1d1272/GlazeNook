@@ -135,6 +135,7 @@ std::vector<Entry> PageItems(const std::vector<Entry>&, int page);
 enum class Kind { Launchpad, Lume, Pinned, Running, Separator, Collection, Window, SystemTray, StartMenu, NotificationArea };
 struct ProgramIdentity {
     std::string path, appId;  // Exact Windows AppUserModelID in UTF-8.
+    std::string name, iconPath;  // Display metadata only. Launch the original pin, including any arguments.
 };
 std::string ProgramKey(std::string_view path, std::string_view appId, const TextKey& pathKey);
 struct RunningApp {

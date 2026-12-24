@@ -481,6 +481,14 @@ std::vector<Entry> PageItems(const std::vector<Entry>& items, int page) {
     return {items.begin() + static_cast<std::ptrdiff_t>(begin), items.begin() + static_cast<std::ptrdiff_t>(end)};
 }
 
+// Keep Launchpad file names and the actual launch path intact. Even a
+// version resource or a Shell label may repeat the executable suffix.
+static std::string ProgramName(std::string_view path, const std::string& label) {
+    auto name = label.empty() ? EntryName(path) : label;
+    if (name.size() > 4 && EndsWith(name, ".exe")) name.resize(name.size() - 4);
+    return name;
+}
+
 std::string ProgramKey(std::string_view path, std::string_view appId, const TextKey& pathKey) {
     return appId.empty() ? pathKey(path) : "app:" + std::string(appId);
 }
@@ -504,10 +512,13 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
         const auto app = runningByKey.find(target);
         const bool live = !target.empty() && app != runningByKey.end();
         if (live) claimed.insert(target);
-        items.push_back({Kind::Pinned, pinned[i], EntryName(pinned[i]), live, i});
-        items.back().target = identity.path;
-        items.back().appId = identity.appId;
-        if (live && !identity.appId.empty()) items.back().iconPath = app->second->iconPath;
+        const auto& label = identity.name.empty() && live ? app->second->name : identity.name;
+        items.push_back({Kind::Pinned, pinned[i], ProgramName(pinned[i], label), live, i});
+        auto& item = items.back();
+        item.target = identity.path;
+        item.appId = identity.appId;
+        item.iconPath = identity.iconPath;
+        if (live && item.iconPath.empty() && !item.appId.empty()) item.iconPath = app->second->iconPath;
     }
     // Match launchers to their UI process for activation and the running dot.
     // This match does not remove the app from the separate running section.
@@ -534,7 +545,7 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
             const auto key = ProgramKey(app.executable, app.appId, pathKey);
             if (key.empty() || claimed.count(key) || !shown.insert(key).second) continue;
             if (app.asWindows) continue;  // its window thumbnails stand for it
-            extra.push_back({Kind::Running, app.executable, app.name.empty() ? EntryName(app.executable) : app.name, true});
+            extra.push_back({Kind::Running, app.executable, ProgramName(app.executable, app.name), true});
             extra.back().appId = app.appId;
             extra.back().iconPath = app.iconPath;
             if (runningPreview) extra.back().window = app.frontWindow;
@@ -566,7 +577,7 @@ void AppendWindows(std::vector<Item>& items, const std::vector<ProgramWindow>& w
     if (!separated) items.push_back({Kind::Separator, {}, {}, false});
     for (const auto& window : windows) {
         if (!window.handle) continue;
-        Item item{Kind::Window, window.executable, window.title.empty() ? EntryName(window.executable) : window.title, false};
+        Item item{Kind::Window, window.executable, window.title.empty() ? ProgramName(window.executable, {}) : window.title, false};
         item.window = window.handle;
         items.push_back(std::move(item));
     }

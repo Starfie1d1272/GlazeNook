@@ -2,6 +2,7 @@
 #include "platform/windows/organizer/organizer_icons.h"
 #include "platform/windows/organizer/shell_open.h"
 #include <windows.h>
+#include <wincodec.h>
 #include <tlhelp32.h>
 #include <shobjidl.h>
 #include <shellapi.h>
@@ -302,6 +303,36 @@ void VerifyShortcutPixels(const std::wstring& target,const std::wstring& fixture
     }
     Check(folder&&!folder->pixels.empty(),"folders still use their Shell image");
 }
+void VerifyAppArtwork(const std::filesystem::path& root,const std::wstring& fixture,const std::atomic_bool& cancelled) {
+    Com<IWICImagingFactory> factory;
+    Check(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(factory.Put()))),"create fixture encoder");
+    const auto write=[&](const wchar_t* name,unsigned side,unsigned inset){
+        Com<IWICStream> stream;Com<IWICBitmapEncoder> encoder;Com<IWICBitmapFrameEncode> frame;
+        auto format=GUID_WICPixelFormat32bppBGRA;
+        std::vector<std::uint32_t> pixels(side*side);
+        for(unsigned y=inset;y<side-inset;++y)for(unsigned x=inset;x<side-inset;++x)
+            pixels[y*side+x]=x%2?0xff00ff00u:0xffff0000u;
+        Check(SUCCEEDED(factory->CreateStream(stream.Put()))&&
+            SUCCEEDED(stream->InitializeFromFilename((root/name).c_str(),GENERIC_WRITE))&&
+            SUCCEEDED(factory->CreateEncoder(GUID_ContainerFormatPng,nullptr,encoder.Put()))&&
+            SUCCEEDED(encoder->Initialize(stream.value,WICBitmapEncoderNoCache))&&
+            SUCCEEDED(encoder->CreateNewFrame(frame.Put(),nullptr))&&SUCCEEDED(frame->Initialize(nullptr))&&
+            SUCCEEDED(frame->SetSize(side,side))&&SUCCEEDED(frame->SetPixelFormat(&format))&&
+            SUCCEEDED(frame->WritePixels(side,side*4,side*side*4,reinterpret_cast<BYTE*>(pixels.data())))&&
+            SUCCEEDED(frame->Commit())&&SUCCEEDED(encoder->Commit()),"write striped package logo");
+    };
+    OrganizerIconExtractor extractor(fixture);
+    const auto request=(root/L"test.appxlogo").wstring();
+    write(L"Tile.png",300,102);
+    const auto tile=extractor.Read(request,cancelled,131);
+    Check(tile&&tile->width==102&&tile->height==102&&tile->pixels[3*102+3]==0xffff0000u&&
+        tile->pixels[3*102+4]==0xff00ff00u,"crop original 96px artwork with 3px margin before any resize");
+    write(L"Brand.targetsize-256_altform-unplated.png",256,0);
+    const auto app=extractor.Read(request,cancelled,131);
+    Check(app&&app->width==256&&app->height==256&&app->pixels[0]==0xffff0000u&&app->pixels[1]==0xff00ff00u,
+        "131px magnified Dock request retains unplated 256px app-list samples instead of padded tile");
+}
 void VerifyMediaArtwork(const std::filesystem::path& directory,const std::atomic_bool& cancelled) {
     const auto photo=directory/L"organizer media.BMP",broken=directory/L"not an image.BMP";
     {
@@ -417,6 +448,7 @@ int main(int argc,char** argv) {
     std::atomic_bool cancelled{false};
     Check(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)),"COM for isolated shortcut fixture");
     VerifyShortcutPixels(actual,fixture,cancelled);
+    VerifyAppArtwork(folderFixture.directory,fixture,cancelled);
     VerifyMediaArtwork(folderFixture.directory,cancelled);
     VerifyShellContextMenuSupport(folderFixture.directory,fixture);
     CoUninitialize();
