@@ -67,6 +67,7 @@ int main() {
             Check(GetLayeredWindowAttributes(window, &key, &alpha, &flags) && alpha == 0 && flags == LWA_ALPHA,
                   "taskbar is fully transparent");
             Check((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0, "hidden taskbar is click-through");
+            Check(IsWindowVisible(window), "hiding presentation does not change Explorer's window visibility");
             ShowWindow(window, SW_SHOWNA); // Simulate Explorer responding to the screen edge.
             Check(GetLayeredWindowAttributes(window, &key, &alpha, &flags) && alpha == 0,
                   "Explorer showing the window cannot reveal it");
@@ -81,7 +82,10 @@ int main() {
         }
         ShowWindow(window, SW_HIDE);
         Check(taskbar_visibility::Capture(window, original) && !original.visible &&
-              taskbar_visibility::Hide(window) && taskbar_visibility::Restore(window, original), "initially hidden windows recover");
+              taskbar_visibility::Hide(window), "initially hidden windows remain hidden");
+        Pump();
+        Check(!IsWindowVisible(window) && taskbar_visibility::Restore(window, original),
+              "hiding leaves the original hidden state untouched");
         Pump(); Check(!IsWindowVisible(window), "initial hidden state preserved");
         DestroyWindow(window);
     }

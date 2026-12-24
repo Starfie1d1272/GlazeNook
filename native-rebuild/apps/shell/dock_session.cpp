@@ -1446,7 +1446,10 @@ struct DockSession::Impl {
         EndSummon();
         if (GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0 ||
             GetAsyncKeyState(VK_CONTROL) < 0 || GetAsyncKeyState(VK_MENU) < 0 ||
-            GetAsyncKeyState(VK_SHIFT) < 0 || GetAsyncKeyState(quickLinks ? 'X' : VK_ESCAPE) < 0) return;
+            GetAsyncKeyState(VK_SHIFT) < 0 || GetAsyncKeyState(quickLinks ? 'X' : VK_ESCAPE) < 0) {
+            diag::Log("dock", "Start request skipped: shortcut key already pressed");
+            return;
+        }
         // Open Start using Ctrl+Esc, leaving the single Win key free for launchers.
         // Explorer owns the Start button context menu (Win+X).
         INPUT input[4]{};
@@ -1460,7 +1463,12 @@ struct DockSession::Impl {
         const auto send = [&](UINT n, INPUT* keys) {
             return options.sendStartInput ? options.sendStartInput(n, keys, sizeof(INPUT)) : SendInput(n, keys, sizeof(INPUT));
         };
+        SetLastError(ERROR_SUCCESS);
         const UINT sent = send(count, input);
+        const DWORD inputError = GetLastError();
+        diag::Log("dock", std::string(quickLinks ? "Quick Link" : "Start") +
+            " input events accepted=" + std::to_string(sent) + "/" + std::to_string(count) +
+            (sent < count ? ", error=" + std::to_string(inputError) : ""));
         if (sent && sent < count) {
             // A short write must only release keys that this request pressed.
             const UINT releases = sent == 2 ? 2u : 1u;
