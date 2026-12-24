@@ -1,6 +1,5 @@
 #pragma once
 #include "capture_access.h"
-#include "capture_recovery.h"
 
 #include <d3d11.h>
 #include <wrl/client.h>

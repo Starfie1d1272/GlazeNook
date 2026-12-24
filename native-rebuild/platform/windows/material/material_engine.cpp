@@ -6,6 +6,7 @@
 #include "annular_region.h"
 #include "capture_compatibility.h"
 #include "capture_access.h"
+#include "capture_recovery.h"
 #include "capture_retirement.h"
 #include "presentation_recovery.h"
 #include <windows.h>
