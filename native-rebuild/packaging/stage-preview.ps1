@@ -52,8 +52,6 @@ Source: https://github.com/Starfie1d1272/Glimm/tree/$commit
 Feedback: https://github.com/Starfie1d1272/Glimm/issues/new
 
 Extract the whole Glimm folder into a new location, then run Glimm.exe.
-Upgrading from GlazeNook? Exit it from the tray first. Glimm uses your
-existing settings. Point any shortcuts at Glimm.exe and keep your data folder.
 Requires Windows 11 x64 and Microsoft Edge WebView2 Runtime:
 https://developer.microsoft.com/microsoft-edge/webview2/#download
 
