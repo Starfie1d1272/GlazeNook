@@ -20,7 +20,7 @@ void Log(std::string_view module, std::string_view message);
 // the exception code and address.
 void InstallCrashHandler();
 // Probes the UI thread through `window` every five seconds; after fifteen
-// seconds without an answer it logs the hang and writes one dump of where
+// awake seconds without an answer it logs the hang and writes one dump of where
 // every thread is (at most two per run). Once per process.
 void StartHangWatch(HWND window);
 // "0xC0000005 (access violation)" style text for a process exit code.

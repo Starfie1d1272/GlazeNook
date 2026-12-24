@@ -22,6 +22,15 @@ void Check(bool ok, const char* why) {
 }
 LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_APP + 1 || message == WM_CLOSE) { DestroyWindow(window); PostQuitMessage(0); return 0; }
+    if (message == WM_APP + 2) {
+        const auto name = L"Local\\LumeDockBusyFixture-" + std::to_wstring(GetCurrentProcessId());
+        if (const HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str())) {
+            SetEvent(ready);
+            CloseHandle(ready);
+        }
+        Sleep(1800);  // Deliberately block the foreign window's message pump.
+        return 0;
+    }
     return DefWindowProcW(window, message, w, l);
 }
 HWND Window(const wchar_t* name, const RECT& bounds, DWORD style = WS_POPUP, HWND owner = nullptr) {
@@ -652,16 +661,39 @@ int Scenario(bool toolbarOnly) {
     Check(showDock(true), "restart registers a new toolbar family");
     Toolbar(dock);
     dock.Stop();
+    using dock_sources::ActivationResult;
+    const auto handle = reinterpret_cast<std::uint64_t>(app);
     ShowWindow(app, SW_MINIMIZE);
-    Check(dock_sources::FocusWindow(reinterpret_cast<std::uint64_t>(app)) && !IsIconic(app),
-          "preview selection restores the selected external window");
-    Check(dock_sources::FocusWindow(reinterpret_cast<std::uint64_t>(app)) && !IsIconic(app),
+    const auto firstFocus = dock_sources::FocusWindow(handle);
+    Check(firstFocus != ActivationResult::NotFound && WaitFor([&] { return !IsIconic(app); }),
+          "preview selection asynchronously restores the selected external window");
+    const auto secondFocus = dock_sources::FocusWindow(handle);
+    Pump(20);
+    Check(secondFocus != ActivationResult::NotFound && !IsIconic(app),
           "selecting the same preview again never minimizes it");
     std::string executable;
     for (const auto& window : dock_sources::ProgramWindows())
         if (window.handle == reinterpret_cast<std::uint64_t>(app)) executable = window.executable;
     Check(!executable.empty() && dock_sources::ProgramWindowsFor(executable).size() == 1,
           "preview provider enumerates the external program window");
+    Check(dock_sources::ActivateProgram("C:\\not-a-real-dock-activation-fixture.exe") == ActivationResult::NotFound,
+          "only absence of a matching window permits a pinned launch");
+    ShowWindow(app, SW_MAXIMIZE);
+    Check(IsZoomed(app), "maximize the external test window before restore");
+    ShowWindow(app, SW_MINIMIZE);
+    Check(IsIconic(app), "external test window is minimized before becoming busy");
+    const auto eventName = L"Local\\LumeDockBusyFixture-" + std::to_wstring(appPid);
+    HANDLE busy = CreateEventW(nullptr, TRUE, FALSE, eventName.c_str());
+    Check(busy != nullptr && PostMessageW(app, WM_APP + 2, 0, 0), "schedule a busy external GUI thread");
+    Check(WaitForSingleObject(busy, 1000) == WAIT_OBJECT_0, "foreign GUI thread entered its busy interval");
+    CloseHandle(busy);
+    const auto start = GetTickCount64();
+    const auto activation = dock_sources::ActivateProgram(executable, true);
+    Check(GetTickCount64() - start < 1000, "switching a busy window never blocks the Dock on its message pump");
+    Check(activation == ActivationResult::Requested || activation == ActivationResult::Denied,
+          "a matched but still minimized window is neither absent nor confirmed");
+    Check(WaitFor([&] { return !IsIconic(app) && IsZoomed(app); }, 4000),
+          "queued restore preserves its previous maximized state after the GUI resumes");
     Check(dock_sources::CloseProgram(executable), "close-window posts WM_CLOSE to the external application");
     Check(WaitForSingleObject(external.process.hProcess, 1500) == WAIT_OBJECT_0, "fixture exits cleanly");
     Check(true,"cleanup browser");DestroyWindow(browser);

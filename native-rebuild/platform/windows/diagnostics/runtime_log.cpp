@@ -189,22 +189,31 @@ void StartHangWatch(HWND window) {
             int dumps = 0;
             bool hung = false;
             ULONGLONG since = 0;
+            // Hang duration measures time Windows was awake, not the time
+            // between wall-clock observations around sleep or hibernation.
+            const auto awakeMilliseconds = [] {
+                ULONGLONG ticks = 0;
+                QueryUnbiasedInterruptTime(&ticks);
+                return ticks / 10000;  // 100 ns units to milliseconds
+            };
             while (IsWindow(window)) {
                 DWORD_PTR ignored = 0;
-                const auto start = GetTickCount64();
+                const auto start = awakeMilliseconds();
                 const bool answered = SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_BLOCK | SMTO_ABORTIFHUNG,
                                                           ProbeMs, &ignored) != 0;
+                const auto now = awakeMilliseconds();
                 if (answered) {
-                    if (hung) Log("hang", "UI thread responsive again after " + std::to_string((GetTickCount64() - since) / 1000) + " s");
+                    if (hung) Log("hang", "UI thread responsive again after " + std::to_string((now - since) / 1000) + " s");
                     hung = false; since = 0;
                     Sleep(ProbeMs);
                     continue;
                 }
                 if (!IsWindow(window)) break;
                 if (!since) since = start;
-                if (!hung && GetTickCount64() - since >= HangMs) {
+                const auto elapsed = now - since;
+                if (!hung && elapsed >= HangMs) {
                     hung = true;
-                    Log("hang", "UI thread not responding for " + std::to_string((GetTickCount64() - since) / 1000) + " s");
+                    Log("hang", "UI thread not responding for " + std::to_string(elapsed / 1000) + " s");
                     // The dump shows where the UI thread is stuck. Two per run at most.
                     if (dumps < 2) { ++dumps; WriteDump(nullptr, L"hang"); }
                 }

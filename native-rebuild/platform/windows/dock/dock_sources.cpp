@@ -550,69 +550,75 @@ std::vector<dock::ProgramWindow> ProgramWindowsFor(const std::string& executable
 std::vector<dock::ProgramWindow> ProgramWindows() { return ProgramWindowsFor({}); }
 
 namespace {
-bool BringForward(HWND window, bool animateActivation = false);
-bool MinimizeFromDock(HWND window, bool animate) {
-    // A foreign-thread ShowWindow can minimize without a transition on the window's GUI thread.
-    if (animate && PostMessageW(window, WM_SYSCOMMAND, SC_MINIMIZE, 0)) return true;
-    ShowWindow(window, SW_MINIMIZE);
-    return true;
-}
-}
-bool FocusWindow(std::uint64_t handle) {
-    const auto window = reinterpret_cast<HWND>(handle);
-    return IsWindow(window) && BringForward(window);
+bool IsForegroundTarget(HWND window, HWND target) {
+    const HWND foreground = GetForegroundWindow();
+    return foreground && !IsIconic(window) && !IsIconic(target) &&
+        (foreground == target || foreground == window || GetAncestor(foreground, GA_ROOTOWNER) == window);
 }
 
-bool ActivateWindow(std::uint64_t handle, bool animateActivation) {
+ActivationResult MinimizeFromDock(HWND window, bool animate) {
+    if (!IsWindow(window) || IsHungAppWindow(window)) return ActivationResult::Denied;
+    // Preserve the native command and animation hooks, but never wait on a
+    // foreign application's UI thread. Requests can be denied by UIPI.
+    const bool requested = animate ? PostMessageW(window, WM_SYSCOMMAND, SC_MINIMIZE, 0) != FALSE
+                                  : ShowWindowAsync(window, SW_MINIMIZE) != FALSE;
+    if (IsWindow(window) && IsIconic(window)) return ActivationResult::Confirmed;
+    return requested ? ActivationResult::Requested : ActivationResult::Denied;
+}
+
+bool RequestRestore(HWND window) {
+    if (!IsWindow(window) || !IsIconic(window) || IsHungAppWindow(window)) return false;
+    WINDOWPLACEMENT placement{};
+    placement.length = sizeof(placement);
+    const int command = (GetWindowPlacement(window, &placement) && (placement.flags & WPF_RESTORETOMAXIMIZED))
+        ? SW_SHOWMAXIMIZED : SW_RESTORE;
+    return ShowWindowAsync(window, command) != FALSE;
+}
+
+// Use Windows' normal activation contract. It is allowed to refuse foreground
+// focus. Never join the application's input queue, move its window, change its
+// Z-order band or launch another instance to compensate for that refusal.
+ActivationResult BringForward(HWND window, bool animateActivation = false) {
+    if (!IsWindow(window) || IsHungAppWindow(window)) return ActivationResult::Denied;
+    HWND target = GetLastActivePopup(window);
+    if (!target || !IsWindowVisible(target) || !IsWindowEnabled(target)) target = window;
+    if (IsForegroundTarget(window, target)) return ActivationResult::Confirmed;
+    if (IsHungAppWindow(target)) return ActivationResult::Denied;
+    if (animateActivation) {
+        // Queue the existing animation notification before requesting restore.
+        // Activation never depends on the animation acknowledging it.
+        SendNotifyMessageW(window, dock_animation::ActivatedMessage(), 0, 0);
+    }
+    bool requested = RequestRestore(window);
+    if (target != window) requested = RequestRestore(target) || requested;
+    // A successful foreground request may be delivered asynchronously. Only
+    // the actual foreground window (or its owned active popup) confirms it.
+    if (IsWindow(target) && !IsHungAppWindow(target))
+        requested = (SetForegroundWindow(target) != FALSE) || requested;
+    if (IsWindow(window) && IsWindow(target) && IsForegroundTarget(window, target))
+        return ActivationResult::Confirmed;
+    return requested ? ActivationResult::Requested : ActivationResult::Denied;
+}
+}  // namespace
+
+ActivationResult FocusWindow(std::uint64_t handle) {
     const auto window = reinterpret_cast<HWND>(handle);
-    if (!IsWindow(window)) return false;
+    return IsWindow(window) ? BringForward(window) : ActivationResult::NotFound;
+}
+
+ActivationResult ActivateWindow(std::uint64_t handle, bool animateActivation) {
+    const auto window = reinterpret_cast<HWND>(handle);
+    if (!IsWindow(window)) return ActivationResult::NotFound;
     if (!IsIconic(window) && GetForegroundWindow() == window) return MinimizeFromDock(window, animateActivation);
     return BringForward(window, animateActivation);
 }
 
-namespace {
-// Brings a window forward, preferring the popup the program last used (a
-// launcher's real UI is often an owned window). Returns whether the window
-// is now on screen; false means it could not even be restored (for example
-// an elevated program), so the caller may start the program instead.
-bool BringForward(HWND window, bool animateActivation) {
-    HWND target = GetLastActivePopup(window);
-    if (!target || !IsWindowVisible(target) || !IsWindowEnabled(target)) target = window;
-    if (animateActivation && (IsIconic(window) || IsIconic(target) || GetForegroundWindow() != target)) {
-        // Prepare both minimized and background windows before their native activation.
-        SendMessageTimeoutW(window, dock_animation::ActivatedMessage(), 0, 0, SMTO_ABORTIFHUNG, 200, nullptr);
-    }
-    const auto restore = [animateActivation](HWND hwnd) {
-        if (!IsIconic(hwnd)) return;
-        // Let the app's own UI thread perform its restore, as with a title-bar command.
-        if (animateActivation) {
-            SendMessageTimeoutW(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0, SMTO_ABORTIFHUNG, 250, nullptr);
-            if (!IsIconic(hwnd)) return;
-        }
-        ShowWindow(hwnd, SW_RESTORE);
-    };
-    restore(window);
-    if (target != window) restore(target);
-    if (SetForegroundWindow(target) || GetForegroundWindow() == target) return true;
-    // The foreground lock can refuse a request that came from the Dock click;
-    // join the input queue of the current foreground thread and retry once.
-    const DWORD self = GetCurrentThreadId();
-    const DWORD foreground = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
-    const bool attached = foreground && foreground != self && AttachThreadInput(self, foreground, TRUE);
-    BringWindowToTop(target);
-    SetForegroundWindow(target);
-    if (attached) AttachThreadInput(self, foreground, FALSE);
-    if (GetForegroundWindow() == target || GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) == window) return true;
-    return IsWindowVisible(target) && !IsIconic(target) && !IsIconic(window);
-}
-}  // namespace
-
-bool ActivateProgram(const std::string& executable, bool animateActivation, std::string_view appId) {
+ActivationResult ActivateProgram(const std::string& executable, bool animateActivation, std::string_view appId) {
     const auto key = dock::ProgramKey(executable, appId, PathKey);
     std::vector<HWND> mine;
     for (const auto& window : Windows())
         if (window.key == key) mine.push_back(window.handle);
-    if (mine.empty()) return false;
+    if (mine.empty()) return ActivationResult::NotFound;
     const HWND foreground = GetForegroundWindow();
     const auto current = std::find(mine.begin(), mine.end(), foreground);
     HWND target = mine.front();
@@ -621,9 +627,9 @@ bool ActivateProgram(const std::string& executable, bool animateActivation, std:
         // EnumWindows is top-down: the next window is the one behind the current.
         target = std::next(current) == mine.end() ? mine.front() : *std::next(current);
     }
-    const bool focused = BringForward(target, animateActivation);
-    // A focus refusal is not grounds to launch a second copy of an identified app.
-    return focused || !appId.empty();
+    // Even if the matched HWND is gone by now, do not turn a failed switch
+    // into another launch. Refresh will reconcile the actual inventory.
+    return BringForward(target, animateActivation);
 }
 
 bool CloseProgram(const std::string& executable, std::string_view appId) {

@@ -80,13 +80,11 @@ class GlassScene {
     // of its pixels are sampled. Only capture the lens and its optical margin.
     std::vector<RECT> uncovered = {lens};
     for (HWND hwnd = GetWindow(owner, GW_HWNDNEXT); hwnd; hwnd = GetWindow(hwnd, GW_HWNDNEXT)) {
-      const bool isDesktopHost = hwnd == desktopHost;
-      // Add Explorer's desktop layers explicitly below. Their child view is
-      // not part of the top-level Z-order walk, and treating the parent as a
-      // normal opaque window can hide the icon layer from the lens.
-      if (isDesktopHost) continue;
-      if (hwnd == surface || !IsWindow(hwnd) || IsIconic(hwnd) ||
-          (!IsWindowVisible(hwnd) && !isDesktopHost)) continue;
+      // Explorer's desktop is the back of the visible scene. Win+D can leave
+      // borderless applications unminimized behind it. Stop at the host and
+      // append its wallpaper/icon layer explicitly below if still uncovered.
+      if (hwnd == desktopHost) break;
+      if (hwnd == surface || !IsWindow(hwnd) || IsIconic(hwnd) || !IsWindowVisible(hwnd)) continue;
       const bool glassOwner = GetPropW(hwnd, lume::window_ids::GlassOwnerProp) != nullptr;
       const HWND surfaceOwner = reinterpret_cast<HWND>(GetPropW(hwnd, lume::window_ids::GlassSurfaceOwnerProp));
       // A surface is eligible only after its owner was seen below this lens.
@@ -94,7 +92,7 @@ class GlassScene {
       if (surfaceOwner && std::find(lowerGlassOwners.begin(), lowerGlassOwners.end(), surfaceOwner) == lowerGlassOwners.end()) continue;
       if (glassOwner) lowerGlassOwners.push_back(hwnd);
       const LONG extended = GetWindowLongW(hwnd, GWL_EXSTYLE);
-      if (!isDesktopHost && !surfaceOwner && !glassOwner &&
+      if (!surfaceOwner && !glassOwner &&
           (extended & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)) == (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)) continue;
       if (extended & WS_EX_LAYERED) {
         COLORREF key = 0; BYTE alpha = 255; DWORD flags = 0;

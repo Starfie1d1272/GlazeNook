@@ -1471,9 +1471,12 @@ struct DockSession::Impl {
         launchpad.Hide();
         controlCenter.Close();
         const auto icon = ActiveDock().IconBounds(index);
-        if (IsRectEmpty(&icon)) return;
         const auto bounds = ActiveDock().ScreenBounds();
-        const int gap = MulDiv(6, GetDpiForWindow(ActiveDock().Handle()), 96);
+        const auto handle = ActiveDock().Handle();
+        const auto dpi = GetDpiForWindow(handle);
+        const auto monitor = MonitorFromWindow(handle, MONITOR_DEFAULTTONULL);
+        if (IsRectEmpty(&icon) || IsRectEmpty(&bounds) || !dpi || !monitor) return;
+        const int gap = MulDiv(6, dpi, 96);
         POINT anchor{(icon.left + icon.right) / 2, (icon.top + icon.bottom) / 2};
         using Placement = control_center::TrayPlacement;
         auto placement = Placement::Above;
@@ -1490,8 +1493,8 @@ struct DockSession::Impl {
         if (openingNotificationArea.exchange(true)) return;
         try {
             // Explorer may take time to create the overflow. Keep the Dock's UI thread free.
-            std::thread([anchor, placement] {
-                try { control_center::OpenTrayOverflow(anchor, placement); }
+            std::thread([anchor, placement, monitor] {
+                try { control_center::ToggleTrayOverflow(anchor, placement, monitor); }
                 catch (...) { diag::Log("dock-notification-area", "Explorer request failed"); }
                 openingNotificationArea = false;
             }).detach();
@@ -1528,7 +1531,8 @@ struct DockSession::Impl {
             const auto target = !item.runningProgram.empty() ? item.runningProgram :
                 !item.target.empty() ? item.target : item.path;
             ActiveDock().RecordAppClick(index, target);
-            if (!dock_sources::ActivateProgram(target, AnimationEnabled(), item.appId)) {
+            if (dock_sources::ActivateProgram(target, AnimationEnabled(), item.appId) ==
+                dock_sources::ActivationResult::NotFound) {
                 // Do not launch a second copy while the legacy pin is being
                 // resolved against the registered default shortcut.
                 if (item.appId.empty() && pendingRunningPaths.count(pathKey(item.path))) {

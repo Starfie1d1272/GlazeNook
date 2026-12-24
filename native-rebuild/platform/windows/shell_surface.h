@@ -16,8 +16,11 @@ inline bool ShellSurfaceImage(const wchar_t* path) {
         if (_wcsicmp(name, shell) == 0) return true;
     return false;
 }
+inline bool ExplorerFolderClass(const wchar_t* name) {
+    return name && (!wcscmp(name, L"CabinetWClass") || !wcscmp(name, L"ExploreWClass"));
+}
 inline bool ExplorerSurfaceClass(const wchar_t* name) {
-    return name && *name && wcscmp(name, L"CabinetWClass") != 0 && wcscmp(name, L"ExploreWClass") != 0;
+    return name && *name && !ExplorerFolderClass(name);
 }
 inline bool ShellSurface(HWND window) {
     const HWND owner = GetAncestor(window, GA_ROOTOWNER);

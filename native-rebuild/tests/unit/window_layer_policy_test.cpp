@@ -641,6 +641,45 @@ LRESULT CALLBACK ImmediateRestackProc(HWND window,UINT message,WPARAM w,LPARAM l
     }
     return DefWindowProcW(window,message,w,l);
 }
+void BackgroundExplorerShowScenario(){
+    using namespace desktop_level;
+    constexpr UINT flags=SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER;
+    HWND host=Make(L"LumePolicyFolderShowDesktop",{0,0,800,600});
+    HWND view=Make(L"SHELLDLL_DefView",{0,0,1,1},0,host,WS_CHILD|WS_VISIBLE);
+    WNDCLASSW type{};type.hInstance=GetModuleHandleW(nullptr);type.lpfnWndProc=ImmediateRestackProc;
+    type.lpszClassName=L"LumeNativeDesktopFolderFixture";RegisterClassW(&type);
+    ImmediateRestackFixture fixture;
+    HWND widget=CreateWindowExW(WS_EX_TOOLWINDOW,type.lpszClassName,L"Folder restack",WS_POPUP|WS_VISIBLE,
+        30,30,200,160,nullptr,nullptr,type.hInstance,&fixture);
+    Check(window_layer::Register(widget,window_layer::Kind::Desktop),"register folder event fixture widget");
+    SetWindowPos(host,HWND_BOTTOM,0,0,0,0,flags);
+    foregroundDesktop=nullptr;Place(widget,true);Pump();
+    for(const auto* name:{L"CabinetWClass",L"ExploreWClass"}) {
+        HWND folder=Make(name,{40,40,400,300},0,nullptr,WS_POPUP);
+        Check(!detail::FolderShowCandidate(EVENT_OBJECT_SHOW,folder,OBJID_WINDOW,CHILDID_SELF),
+              "hidden folders do not trigger a restack");
+        SetWindowPos(folder,HWND_BOTTOM,0,0,0,0,flags|SWP_SHOWWINDOW);
+        Check(Above(widget,folder),"new unactivated folder initially lies under the widget");
+        Check(detail::FolderShowCandidate(EVENT_OBJECT_SHOW,folder,OBJID_WINDOW,CHILDID_SELF)&&
+              !detail::FolderShowCandidate(EVENT_OBJECT_REORDER,folder,OBJID_WINDOW,CHILDID_SELF)&&
+              !detail::FolderShowCandidate(EVENT_OBJECT_SHOW,folder,OBJID_CLIENT,CHILDID_SELF)&&
+              !detail::ExplorerFolderProcess(folder,GetCurrentProcessId()),
+              "only a folder show is a candidate and our own fixture cannot pass as Explorer");
+        // The isolated desktop has no real Explorer process. Exercise the
+        // same queued placement used after a genuine folder notification.
+        const HWND active=GetForegroundWindow();fixture.messages=0;
+        RequestAll();Check(fixture.messages==0,"folder restack never synchronously calls the widget");
+        Pump();
+        Check(fixture.messages>0&&Above(folder,widget)&&IsWindowVisible(widget)&&
+              !(GetWindowLongPtrW(widget,GWL_EXSTYLE)&WS_EX_TOPMOST)&&GetForegroundWindow()==active,
+              "queued restack sinks the widget below the new folder without stealing focus");
+        DestroyWindow(folder);
+        SetWindowPos(host,HWND_BOTTOM,0,0,0,0,flags);Place(widget,false);Pump();
+    }
+    Check(!detail::FolderShowCandidate(EVENT_OBJECT_SHOW,host,OBJID_WINDOW,CHILDID_SELF),
+          "non-folder top-level windows never schedule folder restacks");
+    desktopPlacementAnchor.Reset();DestroyWindow(widget);DestroyWindow(view);DestroyWindow(host);
+}
 void ImmediateRestackScenario(){
     constexpr UINT flags=SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER;
     HWND host=Make(L"LumePolicyImmediateDesktop",{0,0,800,600});
@@ -678,7 +717,7 @@ int main(){
     wchar_t name[80]{};swprintf_s(name,L"LumeLayerPolicy-%lu",GetCurrentProcessId());
     HDESK desktop=CreateDesktopW(name,nullptr,nullptr,0,GENERIC_ALL,nullptr);
     if(!desktop)return 2;
-    std::thread test([&]{if(!SetThreadDesktop(desktop)){++failures;return;}BalancedGames();FullscreenProtectionDisabled();PopupContentOcclusion();DockPreviewScenario();DesktopPeekScenario();BlockedMaterialRestackScenario();ShellTransitionScenario();MaximizedWorkAreaTransitionScenario();FullscreenInputReleaseScenario();Scenario();DesktopRestoreScenario();DesktopMenuScenario();ImmediateRestackScenario();});test.join();CloseDesktop(desktop);
+    std::thread test([&]{if(!SetThreadDesktop(desktop)){++failures;return;}BalancedGames();FullscreenProtectionDisabled();PopupContentOcclusion();DockPreviewScenario();DesktopPeekScenario();BlockedMaterialRestackScenario();ShellTransitionScenario();MaximizedWorkAreaTransitionScenario();FullscreenInputReleaseScenario();Scenario();DesktopRestoreScenario();DesktopMenuScenario();BackgroundExplorerShowScenario();ImmediateRestackScenario();});test.join();CloseDesktop(desktop);
     if(!failures)std::puts("PASS isolated display policy: fullscreen, multimonitor, families, late callbacks and application ceilings");
     return failures?1:0;
 }
