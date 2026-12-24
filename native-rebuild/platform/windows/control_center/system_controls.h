@@ -13,7 +13,8 @@ struct Radio { bool available = false, on = false; };
 struct State {
     Radio wifi, bluetooth;
     std::optional<bool> wifiAdapter; // unknown when adapter enumeration failed
-    std::wstring ssid;            // connected Wi-Fi network, empty when none
+    bool wifiConnected = false;   // active Wi-Fi adapter, even if SSID is unavailable
+    std::wstring ssid;            // Wi-Fi name when accessible
     int signal = 0;               // 0-100
     bool ethernet = false;        // a wired connection is up
     // Mobile hotspot. available=false: reason explains (no network, unsupported).
