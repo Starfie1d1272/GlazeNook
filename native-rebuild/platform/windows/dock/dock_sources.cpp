@@ -293,6 +293,38 @@ std::wstring ItemString(IShellItem& item, REFPROPERTYKEY property) {
     return result;
 }
 
+std::string ShellName(IShellItem& item) {
+    PWSTR name = nullptr;
+    std::string result;
+    if (SUCCEEDED(item.GetDisplayName(SIGDN_NORMALDISPLAY, &name)) && name) result = OrganizerUtf8(name);
+    CoTaskMemFree(name);
+    return result;
+}
+
+// Shell names and version resources are stable across window enumeration.
+// Key registrations by their exact ID, never by a shared browser executable.
+const dock::ProgramIdentity& ProgramDetails(const std::string& path, const std::string& appId) {
+    static thread_local std::map<std::string, dock::ProgramIdentity> cache;
+    if (cache.size() >= 512) cache.clear();
+    const auto [it, fresh] = cache.try_emplace(dock::ProgramKey(path, appId, PathKey));
+    auto& details = it->second;
+    if (!fresh) return details;
+    if (appId.empty()) {
+        const auto image = OrganizerWide(path);
+        if (_wcsicmp(std::filesystem::path(image).extension().c_str(), L".exe") == 0)
+            details.name = OrganizerUtf8(Description(image));
+        return details;
+    }
+    const auto parsing = AppsFolderItem(OrganizerWide(appId));
+    ComPtr<IShellItem> item;
+    if (!parsing.empty() && SUCCEEDED(SHCreateItemFromParsingName(parsing.c_str(), nullptr, IID_PPV_ARGS(&item))) &&
+        AppIdKey(ItemString(*item.Get(), PKEY_AppUserModel_ID)) == appId) {
+        details.iconPath = OrganizerUtf8(parsing);
+        details.name = ShellName(*item.Get());
+    }
+    return details;
+}
+
 ComPtr<IShellLinkW> LoadShortcut(const std::wstring& path) {
     if (!EndsWithLnk(path)) return {};
     ComPtr<IShellLinkW> link;
@@ -337,7 +369,10 @@ bool VisitInstalledShortcuts(Visitor visit) {
 dock::ProgramIdentity ShortcutIdentity(const std::string& path) {
     dock::ProgramIdentity result{path, {}};
     const auto link = LoadShortcut(OrganizerWide(path));
-    if (!link) return result;
+    if (!link) {
+        result.name = ProgramDetails(path, {}).name;
+        return result;
+    }
     result.appId = ShortcutAppId(*link.Get());
     wchar_t target[MAX_PATH * 4]{};
     if (SUCCEEDED(link->GetPath(target, ARRAYSIZE(target), nullptr, 0)) && target[0]) {
@@ -359,6 +394,16 @@ dock::ProgramIdentity ShortcutIdentity(const std::string& path) {
         }
         CoTaskMemFree(id);
     }
+    if (!result.appId.empty()) {
+        const auto& details = ProgramDetails(result.path, result.appId);
+        result.name = details.name;
+        result.iconPath = details.iconPath;
+        // Keep an explicit link icon (including its resource index) intact.
+        wchar_t icon[MAX_PATH * 4]{};
+        int index = 0;
+        if (link->GetIconLocation(icon, ARRAYSIZE(icon), &index) == S_OK && *icon) result.iconPath = path;
+    }
+    if (result.name.empty()) result.name = dock::EntryName(path);
     return result;
 }
 
@@ -380,13 +425,13 @@ std::optional<std::string> InstalledAppShortcut(std::string_view appId) {
     return match;
 }
 
-std::map<std::string, std::string> DefaultInstalledAppIds(const std::set<std::string>& executableKeys) {
+InstalledApps DefaultInstalledApps(const std::set<std::string>& executableKeys) {
     // Prefer the Shell's registered target (which may carry installer
     // bookkeeping arguments), then fall back to unambiguous no-argument links.
     const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     if (FAILED(initialized)) return {};
     struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
-    std::map<std::string, std::string> registered;
+    InstalledApps registered;
     ComPtr<IShellItem> folder;
     ComPtr<IEnumShellItems> apps;
     if (SUCCEEDED(SHGetKnownFolderItem(FOLDERID_AppsFolder, KF_FLAG_DEFAULT, nullptr, IID_PPV_ARGS(&folder))) &&
@@ -403,13 +448,13 @@ std::map<std::string, std::string> DefaultInstalledAppIds(const std::set<std::st
             if (!executableKeys.count(key)) continue;
             const auto id = AppIdKey(ItemString(*item.Get(), PKEY_AppUserModel_ID));
             if (id.empty()) continue;
-            const auto [entry, inserted] = registered.emplace(key, id);
-            if (!inserted && entry->second != id) entry->second.clear();
+            const auto [entry, inserted] = registered.emplace(key, dock::ProgramIdentity{*path, id, ShellName(*item.Get())});
+            if (!inserted && entry->second.appId != id) entry->second = {};
         }
         if (!complete) registered.clear();
     }
     if (registered.size() == executableKeys.size()) return registered;
-    std::map<std::string, std::string> defaults;
+    InstalledApps defaults;
     const bool complete = VisitInstalledShortcuts([&](const std::wstring& path) {
         const auto link = LoadShortcut(path);
         wchar_t image[MAX_PATH * 4]{}, expanded[MAX_PATH * 4]{};
@@ -429,8 +474,8 @@ std::map<std::string, std::string> DefaultInstalledAppIds(const std::set<std::st
         if (!noArgs) return true;
         const auto appId = AppIdKey(StringProperty(*store.Get(), PKEY_AppUserModel_ID));
         if (appId.empty()) return true;
-        const auto [found, inserted] = defaults.emplace(key, appId);
-        if (!inserted && found->second != appId) found->second.clear();  // ambiguous
+        const auto [found, inserted] = defaults.emplace(key, dock::ProgramIdentity{*normalized, appId, dock::EntryName(OrganizerUtf8(path))});
+        if (!inserted && found->second.appId != appId) found->second = {};  // ambiguous
         return true;
     });
     if (complete) registered.merge(defaults);
@@ -461,21 +506,14 @@ std::vector<dock::RunningApp> RunningApps() {
             sequence = firstSeen.emplace(window.key, nextSequence++).first;
         }
         const auto frontWindow = reinterpret_cast<std::uint64_t>(window.handle);
-        if (!window.name.empty()) {
-            ordered.push_back({sequence->second, {window.target, window.name, false, frontWindow, {frontWindow},
-                                                  window.appId, window.iconPath, window.nativePackage}});
-            continue;
-        }
-        // Version resources are file reads; the Dock refreshes every few seconds.
-        static std::map<std::string, std::wstring> descriptions;
-        auto cached = descriptions.find(window.target);
-        if (cached == descriptions.end()) {
-            if (descriptions.size() > 512) descriptions.clear();
-            cached = descriptions.emplace(window.target, Description(OrganizerWide(window.target))).first;
-        }
-        const auto& name = cached->second;
-        dock::RunningApp app{window.target, name.empty() ? dock::EntryName(window.target) : OrganizerUtf8(name), false, frontWindow, {frontWindow}, window.appId, window.iconPath, window.nativePackage};
-        ordered.push_back({sequence->second, std::move(app)});
+        const auto& details = ProgramDetails(window.target, window.appId);
+        auto name = details.name;
+        auto icon = details.iconPath.empty() ? window.iconPath : details.iconPath;
+        auto fallback = icon == window.iconPath ? std::string{} : window.iconPath;
+        if (name.empty()) name = window.name;
+        if (name.empty() && !window.appId.empty()) name = ProgramDetails(window.target, {}).name;
+        ordered.push_back({sequence->second, {window.target, std::move(name), false, frontWindow, {frontWindow},
+                                               window.appId, std::move(icon), window.nativePackage, std::move(fallback)}});
     }
     std::stable_sort(ordered.begin(), ordered.end(),
         [](const auto& left, const auto& right) { return left.first < right.first; });

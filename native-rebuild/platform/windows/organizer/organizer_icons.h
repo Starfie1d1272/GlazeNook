@@ -34,13 +34,13 @@ public:
     OrganizerIconCache& operator=(const OrganizerIconCache&)=delete;
     // UI-owner calls are serialized. Notify runs on the worker and may only
     // post a notification; it must not call SetPaths/Stop.
-    // A size change refreshes each path once while retaining its old visible
+    // A size change (or an app-list theme change) refreshes affected paths while retaining the old visible
     // bitmap. Completed paths keep only one bitmap, not one per historical DPI.
     // Input order is load priority. Recent mode retains up to the larger of
     // MaxIconPaths and the current request count. Current paths cannot be evicted.
     bool SetPaths(const std::vector<std::wstring>&,Notify,unsigned pixelSize=64);
     // Explicit owner polling: two delayed recovery batches, then stop until
-    // the wanted paths/DPI change. Successful icons are never re-extracted.
+    // the wanted paths/DPI change. Successful icons are reused until size or app-list theme changes.
     bool RetryMissing();
     std::shared_ptr<const WidgetBitmap> Find(const std::wstring&)const;
     std::size_t CachedPaths()const;

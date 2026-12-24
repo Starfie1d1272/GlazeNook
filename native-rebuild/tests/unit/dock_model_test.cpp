@@ -146,7 +146,12 @@ int main() {
     Check(dockItems.size() == 6, "launchpad, Lume, 2 pinned, separator, 1 running");
     Check(dockItems[0].kind == Kind::Launchpad && dockItems[1].kind == Kind::Lume, "fixed first two items");
     Check(dockItems[2].kind == Kind::Pinned && dockItems[2].running && dockItems[2].name == "Chrome", "shortcut target matches running program");
-    Check(dockItems[3].kind == Kind::Pinned && !dockItems[3].running, "idle pinned program has no dot");
+    Check(dockItems[3].kind == Kind::Pinned && !dockItems[3].running && dockItems[3].name == "music" &&
+          dockItems[3].path == pinned[1], "an idle executable loses only the display suffix");
+    const auto labels = DockItems({R"(C:\Apps\report.exe.txt)", pinned[1]}, {{}, {pinned[1], {}, "Music Studio"}},
+                                  {{pinned[1], "music.exe"}, {R"(C:\Apps\edit.EXE)", "Editor.EXE"}}, key);
+    Check(labels[2].name == "report.exe.txt" && labels[3].name == "Music Studio" && labels[3].running &&
+          labels.back().name == "Editor", "registered names win, documents keep extensions and version labels lose .exe");
     Check(dockItems[4].kind == Kind::Separator && dockItems[5].kind == Kind::Running &&
           dockItems[5].name == "Editor" && dockItems[5].running,
           "exactly matched pins stay on the left, with duplicate windows grouped once");
@@ -157,7 +162,7 @@ int main() {
         const std::string link = R"(C:\Start\Zashboard.lnk)";
         const std::string icon = R"(C:\Apps\Edge\Zashboard.ico)";
         const std::vector<RunningApp> running{{browser, "Edge", false, 11, {11}, "edge"},
-            {browser, "Zashboard", false, 12, {12}, "edge.zashboard", icon},
+            {browser, "Zashboard", false, 12, {12}, "edge.zashboard", icon, false, icon},
             {browser, "Other", false, 13, {13}, "edge.other"}};
         Preferences prefs;
         prefs.pinned = {link, browser};
@@ -169,7 +174,15 @@ int main() {
               entries[4].appId == "edge" && entries[5].appId == "edge.other" &&
               MotionKey(entries[4]) != MotionKey(entries[5]),
               "a pin follows the exact AppUserModelID across a launcher proxy and never claims sibling windows");
-        const auto resolved = DockItemsFor(prefs, {{proxy, "edge.zashboard"}, {browser, "edge"}}, running, key);
+        const std::string source = R"(shell:AppsFolder\edge.zashboard)";
+        auto registeredRunning = running;
+        registeredRunning[1].iconPath = source;
+        registeredRunning[1].fallbackIconPath = icon;
+        const auto resolved = DockItemsFor(prefs, {{proxy, "edge.zashboard", "Zashboard App", source}, {browser, "edge"}}, registeredRunning, key);
+        Check(resolved[1].path == link && resolved[1].target == proxy && resolved[1].name == "Zashboard App" &&
+              resolved[1].iconPath == source && resolved[1].fallbackIconPath == icon &&
+              resolved[2].fallbackIconPath.empty() && resolved[2].name == "Edge",
+              "registered PWA presentation follows the exact ID without replacing the link or browser");
         Check(resolved.size() == 5 && resolved[2].path == browser && resolved[2].running &&
               resolved[2].animationWindows == std::vector<std::uint64_t>{11} && resolved[4].appId == "edge.other",
               "a legacy browser pin with a registered default ID uses only the ordinary browser window");
