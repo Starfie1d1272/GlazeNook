@@ -44,7 +44,7 @@ cmake --build --preset windows-release
 - `LumeGlass.dll`：材质；`lume-mpv-stream.dll`：mpv 插件
 - `ui/`：界面网页资源；`taskbar-runtime/`：任务栏核心
 
-直接运行 `Glimm.exe`。请先从系统托盘退出 Lume；两者可以保留在同一台电脑上，但同一时间只运行一个桌面增强程序。Glimm 沿用 GlazeNook 的配置和数据目录，首次启动不会自动导入 Lume 数据。
+直接运行 `Glimm.exe`。请先从系统托盘退出 Lume；两者可以保留在同一台电脑上，但同一时间只运行一个桌面增强程序。Glimm 使用独立的配置和数据目录，可按需导入 Lume 设置。
 
 ## 3. 测试
 
