@@ -87,7 +87,8 @@ bool Topmost(HWND window) {
 void Toolbar(const DockWindow& dock) {
     Check(dock.LayersVisible() && IsWindowVisible(dock.Handle()) && IsWindowVisible(dock.BarHandle()),
           "both native layers stay visible");
-    Check(Topmost(dock.Handle()) && Topmost(dock.BarHandle()), "both layers occupy the toolbar band");
+    Check(Topmost(dock.Handle()), "icons occupy the toolbar band");
+    Check(Topmost(dock.BarHandle()), "bar occupies the toolbar band");
     Check(desktop_level::Above(dock.Handle(), dock.BarHandle()), "icons remain above bar");
 }
 void AboveApplication(const DockWindow& dock, HWND app, const char* context) {

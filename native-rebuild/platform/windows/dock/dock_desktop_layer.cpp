@@ -47,10 +47,15 @@ void DockDesktopLayer::Place() {
     }
     // Never race other topmost tools for the front. Repair only lost band,
     // order or visibility, including after Win+D and Explorer recreation.
-    const bool raise = !Topmost(icons_) || !IsWindowVisible(icons_);
-    if (raise) Position(icons_, HWND_TOPMOST, !IsWindowVisible(icons_));
+    // Explicitly establish both topmost bands before placing relatives.
+    // In particular, positioning a normal HWND after the last topmost HWND
+    // does not reliably promote it on the Windows isolated desktop.
+    const bool establishBar = !Topmost(bar_);
+    if (establishBar) Position(bar_, HWND_TOPMOST, false);
+    if (establishBar || !Topmost(icons_) || !IsWindowVisible(icons_))
+        Position(icons_, HWND_TOPMOST, !IsWindowVisible(icons_));
     if (Suppressed(icons_) || !Topmost(icons_)) return;
-    if (!Topmost(bar_) || !IsWindowVisible(bar_) || GetWindow(icons_, GW_HWNDNEXT) != bar_) {
+    if (establishBar || !IsWindowVisible(bar_) || GetWindow(icons_, GW_HWNDNEXT) != bar_) {
         Position(bar_, icons_, !IsWindowVisible(bar_));
         desktop_level::KeepOwnedGlassBelow(bar_);
     }
