@@ -382,6 +382,17 @@ inline LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l,
                 found->second.suppressed=false;
                 RemovePropW(window,lume::window_ids::LayerSuppressedProp);
             }
+            // The Win32 owner relationship enforces relative order, but a
+            // hidden owned HWND need not acquire its owner's topmost band on
+            // show. Promote only Dock-family transient surfaces in the same
+            // policy that permits the root toolbar to be displayed.
+            const auto* family = SurfacePolicy(found->second);
+            if ((position->flags & SWP_SHOWWINDOW) && TransientPopup(found->second.kind) &&
+                family && family->kind == Kind::Dock &&
+                (GetWindowLongPtrW(found->second.owner, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
+                position->hwndInsertAfter = HWND_TOPMOST;
+                position->flags = (position->flags & ~SWP_NOZORDER) | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+            }
             if (found->second.kind != Kind::ExplicitTool &&
                 !Overlay(found->second) && !(position->flags & SWP_NOZORDER) &&
                 position->hwndInsertAfter == HWND_TOPMOST) {

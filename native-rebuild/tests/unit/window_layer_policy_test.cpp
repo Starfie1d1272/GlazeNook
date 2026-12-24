@@ -129,9 +129,12 @@ void DockPreviewScenario(){
         for (HWND popup : {menu, preview}) SetWindowPos(popup,nullptr,0,0,0,0,show | SWP_NOZORDER);
     };
     open();
-    Check(IsWindowVisible(preview)&&desktop_level::Above(preview,app)&&topmost(preview)&&
-          IsWindowVisible(menu)&&topmost(menu)&&topmost(dock)&&GetForegroundWindow()==foreground,
-          "preview and menu inherit toolbar order without activation");
+    Check(topmost(dock),"toolbar occupies the topmost band");
+    Check(IsWindowVisible(preview)&&desktop_level::Above(preview,app)&&topmost(preview),
+          "preview inherits toolbar band");
+    Check(IsWindowVisible(menu)&&desktop_level::Above(menu,app)&&topmost(menu),
+          "menu inherits toolbar band");
+    Check(GetForegroundWindow()==foreground,"toolbar family does not activate");
     next.foreground=dock;Refresh();Pump();
     next.foreground=app;Refresh();Pump();
     Check(!IsWindowVisible(preview),"switching foreground ends the preview and switching back does not revive it");
