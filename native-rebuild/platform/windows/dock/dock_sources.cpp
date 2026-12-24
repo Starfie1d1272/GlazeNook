@@ -509,10 +509,11 @@ std::vector<dock::RunningApp> RunningApps() {
         const auto& details = ProgramDetails(window.target, window.appId);
         auto name = details.name;
         auto icon = details.iconPath.empty() ? window.iconPath : details.iconPath;
+        auto fallback = icon == window.iconPath ? std::string{} : window.iconPath;
         if (name.empty()) name = window.name;
         if (name.empty() && !window.appId.empty()) name = ProgramDetails(window.target, {}).name;
         ordered.push_back({sequence->second, {window.target, std::move(name), false, frontWindow, {frontWindow},
-                                               window.appId, std::move(icon), window.nativePackage}});
+                                               window.appId, std::move(icon), window.nativePackage, std::move(fallback)}});
     }
     std::stable_sort(ordered.begin(), ordered.end(),
         [](const auto& left, const auto& right) { return left.first < right.first; });

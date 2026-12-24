@@ -162,7 +162,7 @@ int main() {
         const std::string link = R"(C:\Start\Zashboard.lnk)";
         const std::string icon = R"(C:\Apps\Edge\Zashboard.ico)";
         const std::vector<RunningApp> running{{browser, "Edge", false, 11, {11}, "edge"},
-            {browser, "Zashboard", false, 12, {12}, "edge.zashboard", icon},
+            {browser, "Zashboard", false, 12, {12}, "edge.zashboard", icon, false, icon},
             {browser, "Other", false, 13, {13}, "edge.other"}};
         Preferences prefs;
         prefs.pinned = {link, browser};
@@ -175,9 +175,13 @@ int main() {
               MotionKey(entries[4]) != MotionKey(entries[5]),
               "a pin follows the exact AppUserModelID across a launcher proxy and never claims sibling windows");
         const std::string source = R"(shell:AppsFolder\edge.zashboard)";
-        const auto resolved = DockItemsFor(prefs, {{proxy, "edge.zashboard", "Zashboard App", source}, {browser, "edge"}}, running, key);
+        auto registeredRunning = running;
+        registeredRunning[1].iconPath = source;
+        registeredRunning[1].fallbackIconPath = icon;
+        const auto resolved = DockItemsFor(prefs, {{proxy, "edge.zashboard", "Zashboard App", source}, {browser, "edge"}}, registeredRunning, key);
         Check(resolved[1].path == link && resolved[1].target == proxy && resolved[1].name == "Zashboard App" &&
-              resolved[1].iconPath == source && resolved[2].name == "Edge",
+              resolved[1].iconPath == source && resolved[1].fallbackIconPath == icon &&
+              resolved[2].fallbackIconPath.empty() && resolved[2].name == "Edge",
               "registered PWA presentation follows the exact ID without replacing the link or browser");
         Check(resolved.size() == 5 && resolved[2].path == browser && resolved[2].running &&
               resolved[2].animationWindows == std::vector<std::uint64_t>{11} && resolved[4].appId == "edge.other",

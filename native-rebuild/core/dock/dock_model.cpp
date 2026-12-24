@@ -518,7 +518,11 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
         item.target = identity.path;
         item.appId = identity.appId;
         item.iconPath = identity.iconPath;
-        if (live && item.iconPath.empty() && !item.appId.empty()) item.iconPath = app->second->iconPath;
+        if (live && !item.appId.empty()) {
+            if (item.iconPath.empty()) item.iconPath = app->second->iconPath;
+            item.fallbackIconPath = app->second->fallbackIconPath;
+            if (item.fallbackIconPath == item.iconPath) item.fallbackIconPath.clear();
+        }
     }
     // Match launchers to their UI process for activation and the running dot.
     // This match does not remove the app from the separate running section.
@@ -548,6 +552,7 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
             extra.push_back({Kind::Running, app.executable, ProgramName(app.executable, app.name), true});
             extra.back().appId = app.appId;
             extra.back().iconPath = app.iconPath;
+            extra.back().fallbackIconPath = app.fallbackIconPath;
             if (runningPreview) extra.back().window = app.frontWindow;
         }
         if (!extra.empty()) {

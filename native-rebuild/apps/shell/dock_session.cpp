@@ -148,7 +148,7 @@ bool SameItems(const std::vector<dock::Item>& a, const std::vector<dock::Item>& 
     return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](const auto& x, const auto& y) {
         return x.kind == y.kind && x.path == y.path && x.name == y.name && x.running == y.running &&
                x.target == y.target && x.runningProgram == y.runningProgram &&
-               x.appId == y.appId && x.iconPath == y.iconPath &&
+               x.appId == y.appId && x.iconPath == y.iconPath && x.fallbackIconPath == y.fallbackIconPath &&
                x.orderIndex == y.orderIndex && x.previewPaths == y.previewPaths && x.window == y.window &&
                x.animationWindows == y.animationWindows && x.collectionPrograms == y.collectionPrograms;
     });
@@ -599,7 +599,7 @@ struct DockSession::Impl {
         for(const auto& item:items)
             if(item.kind!=dock::Kind::Launchpad&&item.kind!=dock::Kind::Separator&&item.kind!=dock::Kind::Collection&&
                item.kind!=dock::Kind::SystemTray&&item.kind!=dock::Kind::StartMenu&&item.kind!=dock::Kind::NotificationArea&&
-               !icons.Find(OrganizerWide(IconPath(item))))++missingIcons;
+               !AppIcon(item))++missingIcons;
         const auto& inventory = screens;
         int selected = prefs.screen < 0 ? Primary(inventory) : SelectedScreen(inventory);
         if (prefs.screen > 0 && !selected)
@@ -642,8 +642,16 @@ struct DockSession::Impl {
         return cached.bitmap;
     }
     const std::string& IconPath(const dock::Item& item) const {
-        if (!item.iconPath.empty()) return item.iconPath;
+        // An explicit AUMID can be an independent PWA using a browser EXE.
+        // Missing identity-specific artwork must not turn into the browser icon.
+        if (!item.iconPath.empty() || !item.appId.empty()) return item.iconPath;
         return item.kind == dock::Kind::Lume ? lumePath : item.path;
+    }
+    std::shared_ptr<const WidgetBitmap> AppIcon(const dock::Item& item) const {
+        const auto& source = IconPath(item);
+        if (!source.empty())
+            if (const auto image = icons.Find(OrganizerWide(source))) return image;
+        return item.fallbackIconPath.empty() ? nullptr : icons.Find(OrganizerWide(item.fallbackIconPath));
     }
     std::shared_ptr<const WidgetBitmap> Icon(const dock::Item& item) {
         switch (item.kind) {
@@ -661,8 +669,7 @@ struct DockSession::Impl {
             break;
         default: break;
         }
-        const auto& path = IconPath(item);
-        return path.empty() ? nullptr : icons.Find(OrganizerWide(path));
+        return AppIcon(item);
     }
     void UpdateIcons() {
         if (!helper) return;
@@ -675,6 +682,8 @@ struct DockSession::Impl {
                 if (!path.empty()) paths.push_back(OrganizerWide(path));
             }
         }
+        for (const auto& item : items)
+            if (!item.fallbackIconPath.empty()) paths.push_back(OrganizerWide(item.fallbackIconPath));
         if (!lumePath.empty()) paths.push_back(OrganizerWide(lumePath));
         // Keep collection previews warm before the rest of a large launchpad.
         for (const auto& collection : prefs.collections) {
@@ -776,6 +785,10 @@ struct DockSession::Impl {
             if (match) {
                 resolved[i].appId = match->appId;
                 if (!match->name.empty()) resolved[i].name = match->name;
+                // The existing registration scan proved this is the ordinary
+                // executable's own AUMID, not a browser-hosted sibling app.
+                if (match->iconPath.empty() && found != defaultApps.end() && found->second.appId == match->appId)
+                    resolved[i].iconPath = resolved[i].path;
             }
         }
         return resolved;
