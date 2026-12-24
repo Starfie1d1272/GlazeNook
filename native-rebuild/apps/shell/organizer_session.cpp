@@ -370,9 +370,13 @@ struct OrganizerSession::Impl {
             wasFolded=folded;
         }
         void PreviewDrag(OrganizerPoint point){
-            if(!interaction.Dragging()||!InViewport(point))return;
-            auto natural=view;natural.order.clear();
+            if(!interaction.Dragging())return;
             const auto b=window.Bounds();
+            const auto hit=HitOrganizer(static_cast<float>(b.width),static_cast<float>(b.height),*Collection(),point.x,point.y,view);
+            view.dropTab=hit.kind==OrganizerHit::Kind::Tab&&hit.index!=view.activeTab?
+                std::optional<std::size_t>(hit.index):std::nullopt;
+            if(!InViewport(point))return;
+            auto natural=view;natural.order.clear();
             const auto layout=LayoutOrganizer(static_cast<float>(b.width),static_cast<float>(b.height),*Collection(),natural);
             const auto& dragged=interaction.Dragged();
             for(const auto& cell:layout.cells){
@@ -407,24 +411,29 @@ struct OrganizerSession::Impl {
         }
         void CancelDrag(){
             HideRemoveGhost();
-            interaction.EndDrag();view.order.clear();dragPrimary.clear();dragOriginal.clear();marquee.reset();marqueeBase.clear();
+            interaction.EndDrag();view.order.clear();dragPrimary.clear();dragOriginal.clear();marquee.reset();marqueeBase.clear();view.dropTab.reset();
             pressed.reset();dragging=false;lastClick=0;
             if(GetCapture()==window.Handle())ReleaseCapture();
             window.Paint();
         }
         void CommitDrag(bool inside){
             HideRemoveGhost();
-            const auto preview=interaction.Preview();
+            const auto preview=interaction.Preview(),ids=interaction.Dragged();
+            const auto target=view.dropTab?TabId(*view.dropTab):std::string{};
+            view.dropTab.reset();
             const auto* c=Collection();
             const auto focus=c&&view.selected&&*view.selected<c->items.size()?c->items[*view.selected].id:std::string{};
             interaction.EndDrag();view.order.clear();dragPrimary.clear();dragOriginal.clear();pressed.reset();dragging=false;
             if(GetCapture()==window.Handle())ReleaseCapture();
             bool ok=true;
             const auto content=ContentId();
-            if(inside&&!preview.empty()&&preview!=ItemIds())
+            if(!target.empty()&&target!=content){
+                ok=owner.TransferItems(content,target,ids);
+                if(ok){interaction.Clear();view.selected.reset();}
+            }else if(inside&&!preview.empty()&&preview!=ItemIds())
                 ok=owner.Apply([&](auto& state){organizer::Reorder(*organizer::Find(state,content),preview);});
             c=Collection();
-            if(c&&!focus.empty())for(std::size_t i=0;i<c->items.size();++i)if(c->items[i].id==focus)view.selected=i;
+            if(c&&!focus.empty()&&(target.empty()||!ok))for(std::size_t i=0;i<c->items.size();++i)if(c->items[i].id==focus)view.selected=i;
             SyncSelection();window.Paint();owner.Publish(!ok);
         }
         void DropFeedback(const OrganizerDropFeedback& feedback){
@@ -530,7 +539,6 @@ struct OrganizerSession::Impl {
                         const auto hit=c?HitOrganizer(static_cast<float>(b.width),static_cast<float>(b.height),*c,client.x,client.y,view):OrganizerHit{};
                         const auto target=hit.kind==OrganizerHit::Kind::Tab?TabId(hit.index):ContentId();
                         const bool ok=owner.AddPaths(target,paths);
-                        if(ok&&owner.exporting)owner.exportDropCollection=target;
                         owner.Publish(!ok);return ok;
                     },true))
                     dropWindow=window.Handle();
@@ -1423,6 +1431,7 @@ struct OrganizerSession::Impl {
                     POINT screen{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ClientToScreen(hwnd,&screen);
                     RECT frame{};GetWindowRect(hwnd,&frame);
                     if(!PtInRect(&frame,screen)){
+                        view.dropTab.reset();
                         // Over the desktop the icons stay with us, as on the Dock;
                         // over a program they are handed to it as files.
                         if(owner.overDesktop(screen)){ShowRemoveGhost(screen);return 0;}
@@ -1434,16 +1443,14 @@ struct OrganizerSession::Impl {
                         const auto sourceContent=ContentId();
                         PrepareExportImage();
                         CancelDrag();hover.reset();
-                        owner.exportDropCollection.reset();owner.exporting=true;
+                        owner.referenceDrag=ReferenceDrag{sourceContent,ids};
                         const bool removed=owner.drag(hwnd,paths);
-                        owner.exporting=false;
-                        const bool returned=owner.exportDropCollection==sourceContent;
-                        owner.exportDropCollection.reset();
+                        const bool transferred=owner.referenceDrag->accepted;
+                        owner.referenceDrag.reset();
                         exportImage={};
-                        // Returning to the source is accepted as a duplicate by
-                        // the receiver; it must not delete the original reference.
-                        // A hover may have switched tabs while Shell held the drag.
-                        if(removed&&!returned&&!owner.stopped&&!stopping)RemoveIds(ids,sourceContent);
+                        // Internal drops have already transferred the references
+                        // atomically. Only a desktop release removes them here.
+                        if(removed&&!transferred&&!owner.stopped&&!stopping)RemoveIds(ids,sourceContent);
                         return 0;
                     }
                     HideRemoveGhost();
@@ -1819,7 +1826,7 @@ struct OrganizerSession::Impl {
         if(ok&&(desktopCollectionsChanged||std::exchange(glassSlotsAssigned,false)))store.Save(path,state);
         return ok;}
     void SynchronizeDesktop(organizer::DesktopSnapshot snapshot){
-        if(stopped||applying||!automaticDesktop||!snapshot.complete||!Running())return;
+        if(stopped||applying||referenceDrag||!automaticDesktop||!snapshot.complete||!Running())return;
         for(const auto& [id,entry]:entries){
             (void)id;
             if(entry->interaction.Dragging()||entry->marquee||entry->windowMoving||entry->editor||entry->menu)return;
@@ -1886,9 +1893,51 @@ struct OrganizerSession::Impl {
         }
         loaded.state=organizer::LoadState::Loaded;error.clear();applying=false;return true;
     }
+    bool TransferItems(std::string_view source,std::string_view target,const std::vector<std::string>& ids){
+        auto checked=state;
+        const auto change=organizer::MoveItems(checked,source,target,ids,PathKey);
+        if(change==organizer::Change::Unchanged)return true;
+        if(change!=organizer::Change::Changed){error="invalid";return false;}
+        return Apply([&](auto& current){
+            organizer::Find(current,source)->items=std::move(organizer::Find(checked,source)->items);
+            organizer::Find(current,target)->items=std::move(organizer::Find(checked,target)->items);
+        });
+    }
+    bool ReceiveReferenceDrag(std::string_view target,const std::vector<std::string>& paths){
+        auto& transfer=*referenceDrag;
+        const auto* source=organizer::Find(state,transfer.source);
+        if(!source||transfer.accepted||paths.empty()){error="invalid";return false;}
+        std::map<std::string,const organizer::Item*> selected;
+        for(const auto& item:source->items)
+            if(std::find(transfer.ids.begin(),transfer.ids.end(),item.id)!=transfer.ids.end())selected.emplace(PathKey(item.path),&item);
+        std::vector<std::string> ids;
+        for(const auto& input:paths){
+            const auto normalized=organizer::NormalizeLocalPath(input);
+            if(!normalized){error="invalid";return false;}
+            const auto found=selected.find(PathKey(*normalized));
+            if(found!=selected.end()){ids.push_back(found->second->id);continue;}
+            // Shell PIDLs can return the long spelling of an original 8.3
+            // path (e.g. a Windows temporary directory). Resolve the identity
+            // of the original references, not the spelling of the payload.
+            const auto received=std::filesystem::u8path(*normalized);
+            const organizer::Item* match=nullptr;
+            for(const auto& pair:selected){
+                const auto* item=pair.second;
+                std::error_code ec;
+                if(!std::filesystem::equivalent(std::filesystem::u8path(item->path),received,ec)||ec)continue;
+                if(match){error="invalid";return false;}
+                match=item;
+            }
+            if(!match){error="target";return false;}
+            ids.push_back(match->id);
+        }
+        transfer.accepted=TransferItems(transfer.source,target,ids);
+        return transfer.accepted;
+    }
     bool AddPaths(std::string_view collectionId,const std::vector<std::string>& paths){
         auto* collection=organizer::Find(state,collectionId);
         if(stopped||applying||!collection)return false;
+        if(referenceDrag)return ReceiveReferenceDrag(collectionId,paths);
         std::size_t pathBytes=0;
         for(const auto& input:paths){
             constexpr auto overhead=1+2*sizeof(organizer::Item);
@@ -2166,7 +2215,8 @@ struct OrganizerSession::Impl {
     HINSTANCE instance;std::string path,error;Notify notify;std::function<void()> openSettings;OpenTarget open;DragTargets drag;ShellContextMenu shellContextMenu;MaterialSelectionHandler materialSelection;
     LocalSettingsFileStore localFiles;organizer::Store store;organizer::LoadedState loaded;organizer::State state;
     std::map<std::string,std::unique_ptr<Entry>> entries;bool stopped=false,applying=false,ownsShellContextMenuHost=false;
-    bool exporting=false;std::optional<std::string> exportDropCollection;
+    struct ReferenceDrag {std::string source;std::vector<std::string> ids;bool accepted=false;};
+    std::optional<ReferenceDrag> referenceDrag;
     std::vector<std::unique_ptr<Entry>> retired;
     struct PendingMerge{std::string source,target;bool tabOnly=false;};
     std::optional<PendingMerge> pendingMerge;

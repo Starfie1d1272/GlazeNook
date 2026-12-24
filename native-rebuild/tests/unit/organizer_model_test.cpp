@@ -403,6 +403,34 @@ int main(){
         for(int scan=0;scan<3;++scan)SyncDesktop(custom,source,key);
         Expect(Find(custom,customFiles)->items.size()==1&&Find(custom,id(1300))->items.empty(),
             "an icon deleted from a custom tab does not come back");
+        // The user's placement is authoritative even between desktop roles,
+        // when a target already contains a copy, and after a restart.
+        auto placed=DesktopDefaults();placed.newEntries.enabled=false;
+        const auto destination=placed.collections[1].id;
+        DesktopSnapshot mixed{{{{id(1401),"C:\\Desktop\\app.lnk",{},ItemKind::Shortcut},true},
+            {{id(1402),"C:\\Desktop\\document.txt",{},ItemKind::File},false}},true};
+        SyncDesktop(placed,mixed,key);
+        const auto app=Find(placed,"default")->items.front();
+        Expect(MoveItems(placed,"default",destination,{app.id},key)==Change::Changed,
+            "move a desktop reference to a different role");
+        std::string persisted;State restarted;
+        Expect(!SyncDesktop(placed,mixed,key).changed&&Find(placed,destination)->items.back().id==app.id&&
+            Encode(placed,persisted)&&Decode(persisted,restarted,key)&&!SyncDesktop(restarted,mixed,key).changed&&
+            Find(restarted,destination)->items.back().id==app.id&&Find(restarted,"default")->items.empty(),
+            "manual placement keeps identity and survives synchronization and restart");
+        const auto document=Find(restarted,destination)->items.front();
+        Expect(AddItems(*Find(restarted,"default"),{{id(1403),document.path,{},document.kind}},key)==Change::Changed&&
+            MoveItems(restarted,destination,"default",{document.id},key)==Change::Changed&&
+            !SyncDesktop(restarted,mixed,key).changed&&Find(restarted,"default")->items.size()==1&&
+            Find(restarted,"default")->items.front().desktop&&Find(restarted,"default")->items.front().manualPlacement,
+            "a duplicate target absorbs desktop provenance and explicit placement");
+        auto deletedTab=restarted;
+        Expect(DeleteTab(deletedTab,destination)==Change::Changed&&
+            !SyncDesktop(deletedTab,mixed,key).changed&&Find(deletedTab,"default")->items.size()==1,
+            "deleting a tab also dismisses manually placed references rather than returning them to their automatic role");
+        Expect(RemoveItem(restarted,destination,app.id)==Change::Changed&&
+            !SyncDesktop(restarted,mixed,key).changed&&Find(restarted,destination)->items.empty(),
+            "removing a manually placed desktop reference still dismisses the original path");
         // Deleting the 文件 tab: it is not recreated and its entries are not
         // collected again, also after a restart, until the organizer is reset.
         auto retire=DesktopDefaults();const auto retiredFiles=retire.collections[1].id;retire.newEntries.enabled=false;  // The desktop tabs alone, as before the switch.
