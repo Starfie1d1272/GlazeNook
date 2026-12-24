@@ -332,6 +332,10 @@ void VerifyAppArtwork(const std::filesystem::path& root,const std::wstring& fixt
     const auto app=extractor.Read(request,cancelled,131);
     Check(app&&app->width==256&&app->height==256&&app->pixels[0]==0xffff0000u&&app->pixels[1]==0xff00ff00u,
         "131px magnified Dock request retains unplated 256px app-list samples instead of padded tile");
+    write(L"Brand.targetsize-128_altform-unplated.png",128,0);
+    const auto smaller=extractor.Read(request,cancelled,88);
+    Check(smaller&&smaller->width==128&&smaller->height==128,
+        "normal DPI keeps the smallest sufficient app-list variant instead of always loading 256px");
 }
 void VerifyMediaArtwork(const std::filesystem::path& directory,const std::atomic_bool& cancelled) {
     const auto photo=directory/L"organizer media.BMP",broken=directory/L"not an image.BMP";
