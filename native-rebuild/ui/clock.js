@@ -49,14 +49,19 @@ export function updateClockPreview(host, style, now = new Date(), appearance = {
     host.innerHTML=`<div class="clock-date">${dateText}</div><div class="clock-time">${time}:${String(now.getSeconds()).padStart(2,"0")}</div>`;
     return;
   }
-  const timeText = `<div class="clock-time">${time}</div>`;
-  if (style === "welfare") {
-    host.innerHTML = timeText + `<div class="clock-date">${day} · ${month} ${date}</div>`;
-  } else if (style === "mond") {
-    host.innerHTML = `<div class="clock-date">${String(now.getMonth()+1).padStart(2,"0")} / ${date}</div>` + timeText;
-  } else {
-    host.innerHTML = `<div class="clock-day">${day}</div>` + timeText;
-  }
+  const dateText =
+    style === "welfare"
+      ? `${date} ${month}`
+      : style === "mond"
+        ? `${date}  ${month},  ${now.getFullYear()}.`
+        : `${date} ${month},${now.getFullYear()}.`;
+  const timeText =
+    style === "mond"
+      ? `- ${time} -`
+      : style === "insideDream"
+        ? `${String(now.getHours() % 12 || 12).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}|${now.getHours() < 12 ? "AM" : "PM"}`
+        : time;
+  host.innerHTML = `<div class="clock-day">${day}</div><div class="clock-time">${timeText}</div><div class="clock-date">${dateText}</div>`;
 }
 
 export function syncClockControls(root, state) {

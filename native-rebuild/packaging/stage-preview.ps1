@@ -23,8 +23,13 @@ foreach ($product in @('Glimm.exe','LumeIconHost.exe','LumeGlass.dll','LumeGlass
 if (!(Test-Path -LiteralPath (Join-Path $stage 'ui/assets/glimm.svg') -PathType Leaf)) {
     throw 'Missing Glimm icon in preview.'
 }
-foreach ($asset in @('glazenook.svg','fonts/GeosansLight.ttf','fonts/Ruthligos.ttf','fonts/Anurati.otf',
-    'fonts/Futurist Fixed-width.ttf','notifications/off-work-squidward.png','notifications/off-work-squidward.wav')) {
+foreach ($font in @('GeosansLight.ttf','Ruthligos.ttf','Anurati.otf',
+    'Futurist Fixed-width.ttf','Quicksand.otf','Allura.otf')) {
+    if (!(Test-Path -LiteralPath (Join-Path $stage "ui/assets/fonts/$font") -PathType Leaf)) {
+        throw "Missing clock font in preview: $font"
+    }
+}
+foreach ($asset in @('glazenook.svg','notifications/off-work-squidward.png','notifications/off-work-squidward.wav')) {
     if (Test-Path -LiteralPath (Join-Path $stage "ui/assets/$asset")) {
         throw "Unexpected asset in preview: $asset"
     }
