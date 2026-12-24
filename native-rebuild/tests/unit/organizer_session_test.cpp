@@ -953,7 +953,10 @@ int ReturnOrganizerDrop(){
             HWND destination=route==Route::Cross||route==Route::Rejected?active->Handle("11111111-1111-1111-1111-111111111111"):source;
             if(route==Route::Tab){
                 OrganizerViewState view;view.tabs={L"Source",L"Target"};view.activeTab=0;
-                const auto layout=LayoutOrganizer(420,392,*organizer::Find(active->Snapshot(),"default"),view);
+                RECT frame{};Expect(GetWindowRect(source,&frame)!=FALSE,"read hover source geometry");
+                const auto dpi=GetDpiForWindow(source);
+                const auto layout=LayoutOrganizer(static_cast<float>(MulDiv(frame.right-frame.left,96,dpi?dpi:96)),
+                    static_cast<float>(MulDiv(frame.bottom-frame.top,96,dpi?dpi:96)),*organizer::Find(active->Snapshot(),"default"),view);
                 Expect(layout.tabs.size()==2,"source window exposes grouped tabs");Click(source,layout.tabs[1]);
                 Expect(organizer::ActiveTab(active->Snapshot(),"default")->id=="22222222-2222-2222-2222-222222222222","drop hover switches the same window to its other collection");
             }
@@ -994,15 +997,25 @@ int ReturnOrganizerDrop(){
         Expect(SUCCEEDED(target->DragLeave())&&organizer::Find(session.Snapshot(),"default")->items.size()==2,
             "leaving before drop keeps the existing collection");
     }
+    const auto liveLayout=[&](std::size_t activeTab){
+        RECT frame{};Expect(GetWindowRect(window,&frame)!=FALSE,"read source geometry");
+        const auto dpi=GetDpiForWindow(window);
+        OrganizerViewState view;view.tabs={L"Source",L"Target"};view.activeTab=activeTab;
+        return LayoutOrganizer(static_cast<float>(MulDiv(frame.right-frame.left,96,dpi?dpi:96)),
+            static_cast<float>(MulDiv(frame.bottom-frame.top,96,dpi?dpi:96)),
+            *organizer::ActiveTab(session.Snapshot(),"default"),view);
+    };
     const auto gesture=[&]{
-        const auto layout=LayoutOrganizer(420,392,*organizer::ActiveTab(session.Snapshot(),"default"),[]{OrganizerViewState v;v.tabs={L"Source",L"Target"};return v;}());
+        const auto layout=liveLayout(0);
         SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,Point(window,layout.cells.front().bounds));
         SendMessageW(window,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(-30,-30));Pump();
     };
     gesture();
+    Expect(callbacks==1,"return-drop fixture entered the OLE callback");
     Expect(organizer::Find(session.Snapshot(),"default")->items.size()==2&&
         organizer::Find(session.Snapshot(),"default")->items.front().id==firstId,"return to original collection keeps its icon and identity");
     route=Route::Cross;gesture();
+    Expect(callbacks==2,"cross-window fixture entered the OLE callback");
     Expect(organizer::Find(session.Snapshot(),"default")->items.size()==1&&organizer::Find(session.Snapshot(),"11111111-1111-1111-1111-111111111111")->items.size()==1,
         "accepted cross-window drop transfers only the source reference");
     route=Route::Rejected;gesture();
@@ -1015,8 +1028,7 @@ int ReturnOrganizerDrop(){
         organizer::Find(session.Snapshot(),"22222222-2222-2222-2222-222222222222")->items.front().id==secondId,
         "same-window OLE tab transfer preserves captured source identity");
     // Move the same icon directly back across tabs without entering OLE.
-    OrganizerViewState tabView;tabView.tabs={L"Source",L"Target"};tabView.activeTab=1;
-    const auto layout=LayoutOrganizer(420,392,*organizer::ActiveTab(session.Snapshot(),"default"),tabView);
+    const auto layout=liveLayout(1);
     const auto tabPoint=Point(window,layout.tabs[0]);
     SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,Point(window,layout.cells.front().bounds));
     SendMessageW(window,WM_MOUSEMOVE,MK_LBUTTON,tabPoint);
