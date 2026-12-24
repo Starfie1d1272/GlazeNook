@@ -1906,17 +1906,30 @@ struct OrganizerSession::Impl {
     bool ReceiveReferenceDrag(std::string_view target,const std::vector<std::string>& paths){
         auto& transfer=*referenceDrag;
         const auto* source=organizer::Find(state,transfer.source);
-        if(!source||transfer.accepted||paths.empty())return false;
-        std::map<std::string,std::string> selected;
+        if(!source||transfer.accepted||paths.empty()){error="invalid";return false;}
+        std::map<std::string,const organizer::Item*> selected;
         for(const auto& item:source->items)
-            if(std::find(transfer.ids.begin(),transfer.ids.end(),item.id)!=transfer.ids.end())selected.emplace(PathKey(item.path),item.id);
+            if(std::find(transfer.ids.begin(),transfer.ids.end(),item.id)!=transfer.ids.end())selected.emplace(PathKey(item.path),&item);
         std::vector<std::string> ids;
         for(const auto& input:paths){
             const auto normalized=organizer::NormalizeLocalPath(input);
-            if(!normalized)return false;
+            if(!normalized){error="invalid";return false;}
             const auto found=selected.find(PathKey(*normalized));
-            if(found==selected.end())return false;
-            ids.push_back(found->second);
+            if(found!=selected.end()){ids.push_back(found->second->id);continue;}
+            // Shell PIDLs can return the long spelling of an original 8.3
+            // path (e.g. a Windows temporary directory). Resolve the identity
+            // of the original references, not the spelling of the payload.
+            const auto received=std::filesystem::u8path(*normalized);
+            const organizer::Item* match=nullptr;
+            for(const auto& pair:selected){
+                const auto* item=pair.second;
+                std::error_code ec;
+                if(!std::filesystem::equivalent(std::filesystem::u8path(item->path),received,ec)||ec)continue;
+                if(match){error="invalid";return false;}
+                match=item;
+            }
+            if(!match){error="target";return false;}
+            ids.push_back(match->id);
         }
         transfer.accepted=TransferItems(transfer.source,target,ids);
         return transfer.accepted;
