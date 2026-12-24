@@ -54,19 +54,20 @@ void PrewarmVisibilityRegression(HWND owner){
 LPARAM Point(HWND window,int x,int y){const auto dpi=GetDpiForWindow(window);return MAKELPARAM(MulDiv(x,dpi,96),MulDiv(y,dpi,96));}
 void Click(HWND window,int x,int y){const auto point=Point(window,x,y);SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,point);SendMessageW(window,WM_LBUTTONUP,0,point);Pump();}
 void NetworkSettingsRegression(HWND owner){
-    struct Case { bool ethernet,wifi; std::vector<std::wstring> expected; };
+    struct Case { bool ethernet,wifi,hasSsid; std::vector<std::wstring> expected; };
     const Case cases[]{
-        {true,false,{L"ms-settings:network-ethernet",L"ms-settings:network-status",L"ms-settings:"}},
-        {false,true,{L"ms-settings:network-wifi",L"ms-settings:network-status",L"ms-settings:"}},
-        {true,true,{L"ms-settings:network-status",L"ms-settings:"}},
-        {false,false,{L"ms-settings:network-status",L"ms-settings:"}},
+        {true,false,false,{L"ms-settings:network-ethernet",L"ms-settings:network-status",L"ms-settings:"}},
+        {false,true,true,{L"ms-settings:network-wifi",L"ms-settings:network-status",L"ms-settings:"}},
+        {false,true,false,{L"ms-settings:network-wifi",L"ms-settings:network-status",L"ms-settings:"}},
+        {true,true,false,{L"ms-settings:network-status",L"ms-settings:"}},
+        {false,false,false,{L"ms-settings:network-status",L"ms-settings:"}},
     };
     const auto instance=GetModuleHandleW(nullptr);
     const auto look=ControlCenterWindow::Material::None;
     for(const auto& test:cases){
         // The radio can be on without an association, or unreadable while connected.
         const Json state={{"ethernet",test.ethernet},{"wifi",{{"available",!test.wifi},{"on",!test.wifi},
-            {"ssid",test.wifi?"Native test network":""}}}};
+            {"connected",test.wifi},{"ssid",test.hasSsid?"Native test network":""}}}};
         auto worker=std::make_shared<cc::PanelWorker>([snapshot=state.dump()](auto,const auto&){return snapshot;});
         std::vector<std::wstring> opened;
         ControlCenterWindow center(worker,[&](HWND,const wchar_t* uri){opened.emplace_back(uri);return false;});
@@ -221,7 +222,7 @@ int main(int argc,char** argv){
         else if(job.key=="pair"){Check(job.value=="test-device-id","Bluetooth pairs the selected device");++pairings;}
         else if(job.key=="retry-devices"){++bluetoothRetries;deviceReadFailed=false;}
         else if(job.key=="scan")++wifiRetries;
-        Json state={{"wifi",{{"available",!wifiRadioMissing.load()},{"on",wifiOn.load()},{"ssid","Native test network"},{"signal",80}}},
+        Json state={{"wifi",{{"available",!wifiRadioMissing.load()},{"on",wifiOn.load()},{"connected",wifiOn.load()},{"ssid",wifiOn.load()?"Native test network":""},{"signal",80}}},
             {"wifiAdapter",true},
             {"bluetooth",{{"available",true},{"on",true}}},{"hotspot",{{"available",false},{"on",false}}},
             {"airplane",{{"available",true},{"on",false}}},{"audio",{{"available",true},{"volume",volume.load()<0?35:volume.load()},{"muted",muted.load()},{"output",outputs.load()?"speaker-2":"speaker-1"},

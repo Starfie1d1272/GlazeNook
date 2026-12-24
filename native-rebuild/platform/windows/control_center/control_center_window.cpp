@@ -42,7 +42,7 @@ nlohmann::json Choices(const std::vector<cc::Choice>& items) {
     return out;
 }
 nlohmann::json Encode(const cc::State& s) {
-    return {{"wifi", {{"available", s.wifi.available}, {"on", s.wifi.on}, {"ssid", Utf8(s.ssid)}, {"signal", s.signal}}},
+    return {{"wifi", {{"available", s.wifi.available}, {"on", s.wifi.on}, {"ssid", Utf8(s.ssid)}, {"connected", s.wifiConnected}, {"signal", s.signal}}},
             {"ethernet", s.ethernet}, {"wifiAdapter",s.wifiAdapter.value_or(true)},
             {"bluetooth", {{"available", s.bluetooth.available}, {"on", s.bluetooth.on}}},
             {"hotspot", {{"available", s.hotspotAvailable}, {"on", s.hotspotOn}, {"reason", Utf8(s.hotspotReason)}}},
@@ -386,10 +386,10 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         Text(T(L"控制中心",L"Control center"),{16,16,96,32},15,1,true);
         const auto wifi=Group("wifi");
         const auto ssid=wifi.value("ssid",std::string{});
-        const bool ethernet=state.value("ethernet",false),wifiConnected=!ssid.empty();
+        const bool ethernet=state.value("ethernet",false),wifiConnected=wifi.value("connected",false);
         const char* networkPage=ethernet==wifiConnected?"network":ethernet?"ethernet":"wifi";
         const auto networkLabel=ethernet&&wifiConnected?T(L"以太网和 Wi-Fi",L"Ethernet and Wi-Fi"):
-            ethernet?T(L"以太网",L"Ethernet"):wifiConnected?Wide(ssid):
+            ethernet?T(L"以太网",L"Ethernet"):wifiConnected?(ssid.empty()?std::wstring(L"Wi-Fi"):Wide(ssid)):
             fresh?T(L"未连接",L"Not connected"):T(L"网络设置",L"Network settings");
         const WidgetRect networkButton{115,17,145,30};
         Panel(networkButton,15,.08f);

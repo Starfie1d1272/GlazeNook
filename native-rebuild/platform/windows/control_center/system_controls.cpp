@@ -69,6 +69,7 @@ void ReadWifi(State& state) {
     if (WlanEnumInterfaces(handle, nullptr, &list) == ERROR_SUCCESS && list) {
         for (DWORD i = 0; i < list->dwNumberOfItems && state.ssid.empty(); ++i) {
             if (list->InterfaceInfo[i].isState != wlan_interface_state_connected) continue;
+            state.wifiConnected = true;
             DWORD size = 0;
             PWLAN_CONNECTION_ATTRIBUTES attributes = nullptr;
             if (WlanQueryInterface(handle, &list->InterfaceInfo[i].InterfaceGuid, wlan_intf_opcode_current_connection, nullptr,
@@ -96,9 +97,13 @@ void ReadAdapters(State& state) {
         if (result != NO_ERROR) return;
         state.wifiAdapter=false;
         for (auto* adapter = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buffer.data()); adapter; adapter = adapter->Next) {
-            if(adapter->IfType==IF_TYPE_IEEE80211) state.wifiAdapter=true;
-            if (adapter->OperStatus == IfOperStatusUp && adapter->IfType == IF_TYPE_ETHERNET_CSMACD && adapter->FirstUnicastAddress)
-                state.ethernet=true;
+            const bool connected = adapter->OperStatus == IfOperStatusUp && adapter->FirstUnicastAddress;
+            if (adapter->IfType == IF_TYPE_IEEE80211) {
+                state.wifiAdapter = true;
+                state.wifiConnected |= connected;
+            } else if (adapter->IfType == IF_TYPE_ETHERNET_CSMACD) {
+                state.ethernet |= connected;
+            }
         }
         return;
     }
