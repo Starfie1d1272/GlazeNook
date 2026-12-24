@@ -43,10 +43,10 @@ bool Hide(HWND window) {
     COLORREF key = 0; BYTE alpha = 255; DWORD flags = 0;
     if ((!GetLayeredWindowAttributes(window, &key, &alpha, &flags) || alpha != 0 || flags != LWA_ALPHA) &&
         !SetLayeredWindowAttributes(window, 0, 0, LWA_ALPHA)) return false;
-    if (!LooksHidden(window)) return false;
-    // Opacity and click-through prevent edge activation from revealing or
-    // intercepting the desktop even before Explorer handles this async request.
-    return !IsWindowVisible(window) || ShowWindowAsync(window, SW_HIDE) != FALSE;
+    // Keep Explorer's window lifecycle intact. Native auto-hide owns position
+    // and visibility; zero alpha and click-through own presentation. Forcing
+    // SW_HIDE every maintenance tick races Start and its AppBar notifications.
+    return LooksHidden(window);
 }
 bool Restore(HWND window, const taskbar::Visibility& original) {
     if (!IsWindow(window)) return false;
