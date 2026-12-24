@@ -1,5 +1,6 @@
 #include "platform/windows/control_center/control_center_window.h"
 #include "platform/windows/control_center/panel_worker.h"
+#include "platform/windows/control_center/system_controls.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/material/material_api.h"
 #include <dwmapi.h>
@@ -81,6 +82,63 @@ void NetworkSettingsRegression(HWND owner){
         }else Click(window,170,32);
         Check(opened==test.expected&&center.IsOpen(),"the network status button opens the matching settings with unique fallbacks");
     }
+}
+// Use the actual tray backend on this fixture's private desktop. Only the
+// Explorer button provider is substituted; HWND visibility and placement are real.
+LRESULT CALLBACK TrayFixtureNotify(HWND window,UINT message,WPARAM wp,LPARAM lp) {
+    if(message==WM_COMMAND&&HIWORD(wp)==BN_CLICKED) {
+        const auto popup=reinterpret_cast<HWND>(GetWindowLongPtrW(window,GWLP_USERDATA));
+        ShowWindow(popup,IsWindowVisible(popup)?SW_HIDE:SW_SHOWNOACTIVATE);
+        return 0;
+    }
+    return DefWindowProcW(window,message,wp,lp);
+}
+void TrayToggleRegression(HWND owner) {
+    Check(!FindWindowW(L"Shell_TrayWnd",nullptr),"private desktop has no real taskbar");
+    const auto instance=GetModuleHandleW(nullptr);
+    const auto registerClass=[&](const wchar_t* name,WNDPROC proc) {
+        WNDCLASSW wc{};wc.hInstance=instance;wc.lpszClassName=name;wc.lpfnWndProc=proc;
+        Check(RegisterClassW(&wc)!=0,"register isolated tray fixture class");
+    };
+    registerClass(L"Shell_TrayWnd",DefWindowProcW);
+    registerClass(L"TrayNotifyWnd",TrayFixtureNotify);
+    registerClass(L"NotifyIconOverflowWindow",DefWindowProcW);
+    const auto monitor=MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{sizeof(info)};
+    Check(monitor&&GetMonitorInfoW(monitor,&info),"tray fixture monitor");
+    const auto& work=info.rcWork;
+    const auto tray=CreateWindowExW(WS_EX_TOOLWINDOW,L"Shell_TrayWnd",L"",WS_POPUP|WS_VISIBLE,
+        work.left,work.bottom-40,320,40,nullptr,nullptr,instance,nullptr);
+    const auto notify=CreateWindowExW(0,L"TrayNotifyWnd",L"",WS_CHILD|WS_VISIBLE,
+        0,0,200,40,tray,nullptr,instance,nullptr);
+    const auto button=CreateWindowExW(0,L"BUTTON",L"",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,
+        0,0,32,32,notify,reinterpret_cast<HMENU>(static_cast<INT_PTR>(1)),instance,nullptr);
+    const auto stale=CreateWindowExW(WS_EX_TOOLWINDOW,L"NotifyIconOverflowWindow",L"",WS_POPUP,
+        0,0,0,0,nullptr,nullptr,instance,nullptr);
+    const auto popup=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,L"NotifyIconOverflowWindow",L"",WS_POPUP,
+        work.left,work.top,160,100,nullptr,nullptr,instance,nullptr);
+    Check(tray&&notify&&button&&stale&&popup,"create isolated native overflow and hidden legacy host");
+    SetWindowLongPtrW(notify,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(popup));
+    const struct { POINT anchor; cc::TrayPlacement placement; POINT expected; } cases[]{
+        {{work.right-10,work.bottom-8},cc::TrayPlacement::Above,{work.right-160,work.bottom-108}},
+        {{work.left+10,work.top+8},cc::TrayPlacement::Below,{work.left,work.top+8}},
+        {{work.right-10,work.top+10},cc::TrayPlacement::Left,{work.right-170,work.top}},
+        {{work.left+10,work.bottom-10},cc::TrayPlacement::Right,{work.left+10,work.bottom-100}}
+    };
+    for(const auto& test:cases) {
+        Check(cc::ToggleTrayOverflow(test.anchor,test.placement,monitor),"native overflow opens");
+        RECT bounds{};
+        Check(IsWindowVisible(popup)&&GetWindowRect(popup,&bounds)&&!IsWindowVisible(stale)&&
+            bounds.left==test.expected.x&&bounds.top==test.expected.y,"popup follows anchor and stays within monitor work area");
+        Check(cc::ToggleTrayOverflow(test.anchor,test.placement,monitor)&&!IsWindowVisible(popup),"native chevron second click hides popup");
+        Check(IsWindow(popup),"close preserves Explorer popup for next toggle");
+    }
+    DestroyWindow(popup);
+    DestroyWindow(stale);
+    DestroyWindow(tray);
+    UnregisterClassW(L"NotifyIconOverflowWindow",instance);
+    UnregisterClassW(L"TrayNotifyWnd",instance);
+    UnregisterClassW(L"Shell_TrayWnd",instance);
 }
 HWND Password(){HWND result=nullptr;EnumThreadWindows(GetCurrentThreadId(),[](HWND window,LPARAM data)->BOOL{wchar_t name[64]{};GetClassNameW(window,name,64);if(std::wstring(name)==L"LumeControlCenterPassword"){*reinterpret_cast<HWND*>(data)=window;return FALSE;}return TRUE;},reinterpret_cast<LPARAM>(&result));return result;}
 void BluetoothIsolationRegression(HWND owner){
@@ -239,7 +297,7 @@ int main(int argc,char** argv){
         return state.dump();
     });
     const auto children=Children();ULONGLONG firstMs=0;
-    if(!interaction&&!firstFrame&&!fallback){PrewarmVisibilityRegression(owner);BluetoothIsolationRegression(owner);NetworkSettingsRegression(owner);}
+    if(!interaction&&!firstFrame&&!fallback){PrewarmVisibilityRegression(owner);BluetoothIsolationRegression(owner);NetworkSettingsRegression(owner);TrayToggleRegression(owner);}
     {
         std::vector<std::wstring> opened;bool allowLaunch=false;
         ControlCenterWindow center(queue,[&](HWND,const wchar_t* uri){opened.emplace_back(uri);return allowLaunch;});const auto warming=GetTickCount64();Check(center.Prewarm(GetModuleHandleW(nullptr),owner,look),"snapshot prewarm starts asynchronously");
