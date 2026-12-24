@@ -934,8 +934,9 @@ struct DockSession::Impl {
         if (stopped || summonCapturing || !prefs.enabled || !prefs.summonEnabled ||
             prefs.summonMode != dock::SummonMode::Shortcut || !prefs.summonShortcutCode || !summonHotkeyRegistered) return;
         if (summoned) {
+            const bool active = docks[summonedSlot]->IsTemporarilySummoned();
             EndSummon();
-            return;
+            if (active) return;
         }
         POINT cursor{};
         if (GetCursorPos(&cursor)) for (std::size_t slot = 0; slot < projected.size(); ++slot)
@@ -1701,7 +1702,7 @@ struct DockSession::Impl {
     }
     bool UseMenuOwner(HWND owner) {
         const auto found = std::find_if(docks.begin(), docks.begin() + projected.size(), [&](const auto& dock) {
-            return dock->Handle() == owner && dock->Visible();
+            return dock->Handle() == owner && dock->Visible() && IsWindowVisible(owner) && !window_layer::Suppressed(owner);
         });
         if (found == docks.begin() + projected.size()) return false;
         activeSlot = static_cast<std::size_t>(found - docks.begin());

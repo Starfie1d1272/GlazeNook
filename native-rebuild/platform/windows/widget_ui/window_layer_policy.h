@@ -13,7 +13,7 @@
 #include <vector>
 
 namespace lume::platform::windows::window_layer {
-enum class Kind { Desktop, Popup, Editor, ExplicitTool, Island, DockPreview };
+enum class Kind { Desktop, Popup, Editor, ExplicitTool, Island, DockPreview, Dock };
 inline bool TransientPopup(Kind kind) { return kind == Kind::Popup || kind == Kind::DockPreview; }
 struct Context {
     HWND foreground = nullptr;
@@ -117,6 +117,7 @@ inline Context Capture() {
 inline thread_local bool balancedIdle=false;
 inline thread_local bool balancedPolicyIdle=false;
 inline thread_local std::function<bool(const Context&)> balancedPolicy;
+inline thread_local std::function<bool(HWND)> configuredGame;
 inline thread_local bool fullscreenProtection=true;
 inline bool Protected(const RECT& bounds, const Context& state, bool hideFullscreen = true) {
     return fullscreenProtection && (state.allDisplays || ((hideFullscreen || state.exclusive) &&
@@ -131,18 +132,20 @@ inline thread_local std::function<bool()> desktopForeground;
 // Injection seam for isolated tests; production always reads the actual desktop.
 inline thread_local std::function<Context()> contextReader;
 inline Context ReadContext() { return contextReader ? contextReader() : Capture(); }
+enum class DockSummon { None, Normal, Fullscreen };
 struct Entry {
     Kind kind; HWND owner; bool wanted; bool suppressed; bool pending = false;
     bool aboveApplications = false, hideFullscreen = true;
     bool contentOccluded = false;
-    bool fullscreenBypass = false;
+    DockSummon dockSummon = DockSummon::None;
+    HWND summonedFullscreen = nullptr;
     HWND previewForeground = nullptr;
 };
 inline thread_local std::unordered_map<HWND, Entry> windows;
-inline const Entry* IslandPolicy(const Entry& entry) {
+inline const Entry* SurfacePolicy(const Entry& entry) {
     const Entry* current=&entry;
     for(unsigned depth=0;depth<8;++depth) {
-        if(current->kind==Kind::Island)return current;
+        if(current->kind==Kind::Island || (current->kind==Kind::Dock && !current->owner))return current;
         const auto parent=windows.find(current->owner);
         if(parent==windows.end())break;
         current=&parent->second;
@@ -150,8 +153,8 @@ inline const Entry* IslandPolicy(const Entry& entry) {
     return nullptr;
 }
 inline bool Overlay(const Entry& entry) {
-    const auto* island=IslandPolicy(entry);
-    return entry.kind == Kind::DockPreview || (island && island->aboveApplications);
+    const auto* policy = SurfacePolicy(entry);
+    return policy && (policy->kind == Kind::Dock || policy->aboveApplications);
 }
 inline bool Suppressed(HWND window) {
     return window && GetPropW(window, lume::window_ids::LayerSuppressedProp) != nullptr;
@@ -164,7 +167,7 @@ inline bool ResidentDesktop(const Entry& entry) {
 }
 inline bool WantsDesktop(HWND window) {
     const auto found = windows.find(window);
-    return found != windows.end() && ResidentDesktop(found->second) && found->second.wanted;
+    return found != windows.end() && (ResidentDesktop(found->second) || found->second.kind == Kind::Dock) && found->second.wanted;
 }
 // Explicit lifecycle hiding (for example a suspended clock) differs from
 // Explorer minimizing/hiding a still-enabled resident surface during Win+D.
@@ -172,7 +175,6 @@ inline void WantHidden(HWND window) {
     const auto found = windows.find(window);
     if (found == windows.end()) return;
     found->second.wanted = false;
-    if (found->second.kind == Kind::DockPreview) found->second.fullscreenBypass = false;
 }
 inline void RestoreDesktop(HWND window) {
     const auto found = windows.find(window);
@@ -187,30 +189,33 @@ inline void RestoreDesktop(HWND window) {
 inline bool DesktopFamily(HWND window) {
     const auto role=reinterpret_cast<ULONG_PTR>(GetPropW(window,lume::window_ids::LayerRoleProp));
     return role==static_cast<ULONG_PTR>(Kind::Desktop)+1 || role==static_cast<ULONG_PTR>(Kind::Popup)+1 ||
-        role==static_cast<ULONG_PTR>(Kind::Island)+1 || role==static_cast<ULONG_PTR>(Kind::DockPreview)+1;
+        role==static_cast<ULONG_PTR>(Kind::Dock)+1 || role==static_cast<ULONG_PTR>(Kind::Island)+1 || role==static_cast<ULONG_PTR>(Kind::DockPreview)+1;
 }
 inline bool Blocked(HWND window, const Entry& entry, const Context& state, const RECT* proposed = nullptr) {
     if (!enabled || entry.kind == Kind::ExplicitTool) return false;
     RECT bounds{};
-    if (entry.kind == Kind::DockPreview) {
-        if (!entry.wanted) return false;
-        // Preview is tied to the application that was in front on hover.
-        // Keep the game guard even when general widget hiding is disabled.
-        if (entry.previewForeground != state.foreground || state.exclusive || state.allDisplays) return true;
-        if (entry.fullscreenBypass) return false;
-        if (balancedPolicyIdle && state.fullscreen.empty()) return true; // windowed game or settling
-        if (entry.owner) GetWindowRect(entry.owner, &bounds);
-        if (std::any_of(state.fullscreen.begin(), state.fullscreen.end(),
-            [&](const RECT& display) { return Intersects(bounds, display); })) return true;
-    }
-    if (entry.fullscreenBypass) return false;
+    if (entry.kind == Kind::DockPreview && entry.wanted && entry.previewForeground != state.foreground)
+        return true;
     if (entry.owner && (!IsWindow(entry.owner) || Suppressed(entry.owner))) return true;
     if (entry.owner && TransientPopup(entry.kind) && !IsWindowVisible(entry.owner)) return true;
+    const auto* policy = SurfacePolicy(entry);
+    if (policy && policy->kind == Kind::Dock) {
+        // The shell disables general widget hiding. The toolbar still yields
+        // on its own monitor. Children follow the root even across a DPI seam.
+        if (entry.owner) return false;
+        if (state.allDisplays || (state.foreignForeground && configuredGame && configuredGame(state.foreground)))
+            return true;
+        if (proposed) bounds = *proposed;
+        else GetWindowRect(window, &bounds);
+        const bool fullscreen = std::any_of(state.fullscreen.begin(), state.fullscreen.end(),
+            [&](const RECT& display) { return Intersects(bounds, display); });
+        return fullscreen && (state.exclusive || entry.dockSummon != DockSummon::Fullscreen ||
+                              entry.summonedFullscreen != state.foreground);
+    }
     if(proposed)bounds=*proposed;else GetWindowRect(window, &bounds);
     if (IsRectEmpty(&bounds) && entry.owner) GetWindowRect(entry.owner, &bounds);
-    const auto* island=IslandPolicy(entry);
     if (balancedIdle && entry.kind!=Kind::Editor) return true;
-    return Protected(bounds,state,island?island->hideFullscreen:true);
+    return Protected(bounds,state,policy?policy->hideFullscreen:true);
 }
 inline void HideCompanions(HWND owner) {
     EnumWindows([](HWND window, LPARAM data) -> BOOL {
@@ -222,6 +227,8 @@ inline void HideCompanions(HWND owner) {
             ShowWindowAsync(window, SW_HIDE);
         } else if (GetPropW(window, lume::window_ids::DesktopCompanionOwnerProp) == parent) {
             ShowWindowAsync(window, SW_HIDE);
+        } else if (GetPropW(window, lume::window_ids::DockShellMenuOwnerProp) == parent) {
+            PostMessageW(window, WM_CANCELMODE, 0, 0);
         }
         return TRUE;
     }, reinterpret_cast<LPARAM>(owner));
@@ -237,7 +244,7 @@ inline bool ContentOccluded(HWND window) {
     for(unsigned depth=0;entry->owner&&depth<8;++depth) {
         const auto owner=windows.find(entry->owner);if(owner==windows.end())return false;entry=&owner->second;
     }
-    if(!ResidentDesktop(*entry)||entry->fullscreenBypass)return false;
+    if(!ResidentDesktop(*entry))return false;
     RECT bounds{};
     return GetWindowRect(window, &bounds) && !IsRectEmpty(&bounds) && Covers(context.foregroundBounds, bounds);
 }
@@ -260,6 +267,12 @@ inline void Apply(HWND window) {
             return TRUE;
         },reinterpret_cast<LPARAM>(window));
     }
+    if (found->second.kind == Kind::Dock && !found->second.owner &&
+        found->second.dockSummon == DockSummon::Fullscreen &&
+        (found->second.summonedFullscreen != context.foreground || context.fullscreen.empty() || context.exclusive || context.allDisplays)) {
+        found->second.dockSummon = DockSummon::None;
+        found->second.summonedFullscreen = nullptr;
+    }
     const Entry previous = found->second;
     const bool blocked = Blocked(window, previous, context);
     if (blocked == previous.suppressed && !(Suppressed(window) && !blocked) &&
@@ -271,14 +284,14 @@ inline void Apply(HWND window) {
         if (TransientPopup(previous.kind)) {
             found->second.wanted = false;
         }
-        if (TransientPopup(previous.kind) || previous.kind == Kind::Desktop || previous.kind == Kind::Island)
+        if (TransientPopup(previous.kind) || previous.kind == Kind::Desktop || previous.kind == Kind::Dock || previous.kind == Kind::Island)
             SendMessageW(window, WM_CANCELMODE, 0, 0);
         if (GetCapture() == window) ReleaseCapture();
         if (IsWindow(window)) ShowWindow(window, SW_HIDE);
         HideCompanions(window);
     } else {
         RemovePropW(window, lume::window_ids::LayerSuppressedProp);
-        if (previous.wanted) {
+        if (previous.wanted && previous.kind != Kind::Dock) {
             // Reappear at the bottom first. The module's normal placement code
             // repairs its band, without a one-frame jump over an application.
             const HWND ceiling = applicationCeiling ? applicationCeiling() : nullptr;
@@ -288,6 +301,10 @@ inline void Apply(HWND window) {
             PostMessageW(window, RestackMessage(), 0, 0);
         }
     }
+    // Only the Dock controller may show or reorder the pair. Notify it on
+    // both transitions so it can retire/recreate the asynchronous glass.
+    if (previous.kind == Kind::Dock && !previous.owner)
+        PostMessageW(window, RestackMessage(), 0, 0);
     applying = wasApplying;
     if (observer) observer(window, previous.kind, blocked);
 }
@@ -319,7 +336,7 @@ inline void Start(bool protectFullscreen = true) {
 inline void Stop() {
     enabled = false;
     fullscreenProtection = true;
-    balancedPolicy={}; balancedIdle=false; balancedPolicyIdle=false; Update({}); observer = {}; desktopForeground = {};
+    configuredGame={}; balancedPolicy={}; balancedIdle=false; balancedPolicyIdle=false; Update({}); observer = {}; desktopForeground = {};
 }
 inline LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
     if (message == RestackMessage()) RestoreDesktop(window);
@@ -339,8 +356,8 @@ inline LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l,
         auto found = windows.find(window);
         if (found != windows.end() && !applying) {
             if (position->flags & SWP_HIDEWINDOW) {
-                const bool desktopTransition = ResidentDesktop(found->second) &&
-                    (IsIconic(window) || (desktopForeground && desktopForeground()));
+                const bool desktopTransition = found->second.kind == Kind::Dock || (ResidentDesktop(found->second) &&
+                    (IsIconic(window) || (desktopForeground && desktopForeground())));
                 if (!desktopTransition) found->second.wanted = false;
             }
             if (position->flags & SWP_SHOWWINDOW) {
@@ -365,14 +382,14 @@ inline LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l,
                 found->second.suppressed=false;
                 RemovePropW(window,lume::window_ids::LayerSuppressedProp);
             }
-            if (found->second.kind != Kind::ExplicitTool && !found->second.fullscreenBypass &&
+            if (found->second.kind != Kind::ExplicitTool &&
                 !Overlay(found->second) && !(position->flags & SWP_NOZORDER) &&
                 position->hwndInsertAfter == HWND_TOPMOST) {
                 const HWND ceiling = applicationCeiling ? applicationCeiling() : nullptr;
                 position->hwndInsertAfter = found->second.kind == Kind::Popup && ceiling ? ceiling : HWND_NOTOPMOST;
                 position->flags |= SWP_NOACTIVATE | SWP_NOOWNERZORDER;
             }
-            if(enabled && found->second.kind==Kind::Popup && !found->second.fullscreenBypass && !Overlay(found->second) && context.foreignForeground &&
+            if(enabled && found->second.kind==Kind::Popup && !Overlay(found->second) && context.foreignForeground &&
                ((position->flags&SWP_SHOWWINDOW)||!(position->flags&SWP_NOZORDER)) && applicationCeiling) {
                 if(const HWND ceiling=applicationCeiling()){
                     position->hwndInsertAfter=ceiling;position->flags&=~SWP_NOZORDER;
@@ -395,7 +412,7 @@ inline bool Register(HWND window, Kind kind, HWND owner = nullptr, bool aboveApp
     // including an island the user keeps above apps. Editors and transient
     // popups retain normal preview behavior; the manager is never registered
     // as a desktop surface. Fullscreen suppression still hides these HWNDs.
-    if (kind == Kind::Desktop || kind == Kind::Island) desktop_peek::SetExcluded(window, true);
+    if (kind == Kind::Desktop || kind == Kind::Dock || kind == Kind::Island) desktop_peek::SetExcluded(window, true);
     if (kind != Kind::ExplicitTool && !Overlay(inserted.first->second) && (GetWindowLongPtrW(window,GWL_EXSTYLE)&WS_EX_TOPMOST))
         SetWindowPos(window,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER);
     if (enabled) { context = ReadContext(); Apply(window); }
@@ -411,22 +428,5 @@ inline void BindDockPreview(HWND window) {
     const auto found = windows.find(window);
     if (found != windows.end() && found->second.kind == Kind::DockPreview)
         found->second.previewForeground = enabled ? context.foreground : nullptr;
-}
-inline bool SetFullscreenBypass(HWND window,bool bypass) {
-    const auto found=windows.find(window);
-    if(found==windows.end())return false;
-    if(TransientPopup(found->second.kind)) {
-        const auto owner=windows.find(found->second.owner);
-        if(bypass&&(owner==windows.end()||!owner->second.fullscreenBypass))return false;
-    } else if(found->second.kind!=Kind::Desktop)return false;
-    if(found->second.fullscreenBypass==bypass)return true;
-    found->second.fullscreenBypass=bypass;
-    if(enabled){context=ReadContext();Apply(window);}
-    if(bypass)EnumWindows([](HWND surface,LPARAM owner)->BOOL {
-        if(GetPropW(surface,lume::window_ids::GlassSurfaceOwnerProp)==reinterpret_cast<HWND>(owner))
-            PostMessageW(surface,lume::window_ids::GlassRestackMessage,0,0);
-        return TRUE;
-    },reinterpret_cast<LPARAM>(window));
-    return true;
 }
 } // namespace lume::platform::windows::window_layer

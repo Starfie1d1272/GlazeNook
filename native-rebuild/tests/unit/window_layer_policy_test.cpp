@@ -118,39 +118,46 @@ void DockPreviewScenario(){
     const HWND menu=Make(L"LumeDockPreviewMenu",{40,280,250,480},popupStyle,dock,WS_POPUP);
     Context next;next.foreground=app;next.foreignForeground=true;
     contextReader=[&]{return next;}; applicationCeiling=[&]{return app;};
-    Check(Register(dock,Kind::Desktop)&&Register(preview,Kind::DockPreview,dock)&&Register(menu,Kind::Popup,dock),
-          "register Dock preview and ordinary popup fixtures");
-    Start(false); // Match the real shell even when general fullscreen hiding is disabled.
+    Check(Register(dock,Kind::Dock)&&Register(preview,Kind::DockPreview,dock)&&Register(menu,Kind::Popup,dock),
+          "register toolbar, preview and menu");
+    Start(false); // Match the shell even when general widget hiding is disabled.
     const auto topmost=[](HWND window){return (GetWindowLongPtrW(window,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;};
     const auto foreground=GetForegroundWindow();
-    SetWindowPos(menu,HWND_TOPMOST,0,0,0,0,show);
-    BindDockPreview(preview);
-    SetWindowPos(preview,HWND_TOPMOST,0,0,0,0,show);
+    SetWindowPos(dock,HWND_TOPMOST,0,0,0,0,show);
+    const auto open = [&] {
+        BindDockPreview(preview);
+        for (HWND popup : {menu, preview}) SetWindowPos(popup,nullptr,0,0,0,0,show | SWP_NOZORDER);
+    };
+    open();
     Check(IsWindowVisible(preview)&&desktop_level::Above(preview,app)&&topmost(preview)&&
-          !topmost(menu)&&!topmost(dock)&&GetForegroundWindow()==foreground,
-          "only the hover preview rises above the application without activation or moving its Dock owner");
-
-    next.foreground=dock;
-    SetWindowPos(preview,HWND_TOPMOST,0,0,0,0,show); // another placement must not rebind the hover
-    Refresh();Pump();
+          IsWindowVisible(menu)&&topmost(menu)&&topmost(dock)&&GetForegroundWindow()==foreground,
+          "preview and menu inherit toolbar order without activation");
+    next.foreground=dock;Refresh();Pump();
     next.foreground=app;Refresh();Pump();
     Check(!IsWindowVisible(preview),"switching foreground ends the preview and switching back does not revive it");
 
     next.fullscreen={{1000,0,1800,600}};Refresh();
-    BindDockPreview(preview);
-    SetWindowPos(preview,HWND_TOPMOST,0,0,0,0,show);
+    open();
     Check(IsWindowVisible(preview),"ordinary display keeps its preview when the other display is fullscreen");
     next.fullscreen={{0,0,800,600}};Refresh();
-    BindDockPreview(preview);
-    SetWindowPos(preview,HWND_TOPMOST,0,0,0,0,show);
-    Check(!IsWindowVisible(preview),"preview cannot independently pop over fullscreen");
-    Check(SetFullscreenBypass(dock,true)&&SetFullscreenBypass(preview,true),
-          "preview can follow the explicitly summoned same-owner Dock");
-    BindDockPreview(preview);
-    SetWindowPos(preview,HWND_TOPMOST,0,0,0,0,show);
-    Check(IsWindowVisible(preview),"ordinary fullscreen preview works after explicit Dock summon");
+    open();
+    Check(!IsWindowVisible(dock)&&!IsWindowVisible(preview)&&!IsWindowVisible(menu),
+          "no child can independently pop over fullscreen");
+    auto& root=window_layer::windows.at(dock);
+    root.dockSummon=DockSummon::Fullscreen;
+    root.summonedFullscreen=app;
+    Refresh();
+    SetWindowPos(dock,HWND_TOPMOST,0,0,0,0,show);
+    open();
+    Check(IsWindowVisible(preview)&&IsWindowVisible(menu),"children follow explicit fullscreen summon");
     next.exclusive=true;Refresh();Pump();
-    Check(!IsWindowVisible(preview),"exclusive mode hides preview even after explicit summon");
+    Check(!IsWindowVisible(dock)&&!IsWindowVisible(preview)&&!IsWindowVisible(menu),
+          "exclusive mode hides the entire family even after explicit summon");
+    next.exclusive=false;
+    next.fullscreen.clear();
+    configuredGame=[&](HWND window){return window==app;};
+    Refresh();
+    Check(Suppressed(dock),"configured windowed game protects the toolbar");
 
     Stop();contextReader={};applicationCeiling={};
     for(HWND window:{menu,preview,app,dock})DestroyWindow(window);

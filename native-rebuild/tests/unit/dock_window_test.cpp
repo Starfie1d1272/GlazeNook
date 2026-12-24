@@ -125,9 +125,6 @@ int OrganizerDragScenario() {
     Pump(300);
     const auto icon = dock.IconBounds(0);
     const POINT point{(icon.left + icon.right) / 2, (icon.top + icon.bottom) / 2};
-    SetWindowPos(dock.Handle(), HWND_TOPMOST, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    Pump();
     Check(GetAncestor(WindowFromPoint(point), GA_ROOT) == dock.Handle(),
           "drag probe point is over this fixture's actual icon HWND");
     Check(GetPropW(dock.Handle(), lume::window_ids::FileDropProp) != nullptr,
@@ -364,7 +361,7 @@ int main(int argc, char** argv) {
     const int margin = MulDiv(static_cast<int>(DockWindow::BottomMargin), static_cast<int>(GetDpiForWindow(dock.Handle())), 96);
     Check(std::abs(bounds.bottom - (monitor.rcWork.bottom - margin)) <= 1, "bar sits just above the work area bottom");
     Check(std::abs((bounds.left + bounds.right) / 2 - (monitor.rcWork.left + monitor.rcWork.right) / 2) <= 1, "bar is centred");
-    Check(!(GetWindowLongPtrW(dock.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST), "dock is not topmost");
+    Check((GetWindowLongPtrW(dock.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0, "Dock is above ordinary windows");
     Check(desktop_level::IsDesktopWidget(dock.Handle()) && desktop_level::IsDesktopWidget(dock.BarHandle()),
           "both dock layers join the desktop widget layer");
     // This test runs on the live desktop, where a maximized window hides the Dock.

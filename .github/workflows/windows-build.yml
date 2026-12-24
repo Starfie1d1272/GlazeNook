@@ -45,7 +45,7 @@ jobs:
               } else {
                 $changed = git diff --name-only $before HEAD
                 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-                $selected = @($changed | Where-Object { $_ -match '^native-rebuild/tests/unit/(organizer_icon_host|window_layer_policy)_test\.cpp$' }).Count -gt 0
+                $selected = @($changed | Where-Object { $_ -match '^native-rebuild/tests/unit/(organizer_icon_host|window_layer_policy|dock_application_layer)_test\.cpp$' }).Count -gt 0
               }
             }
           }
@@ -90,7 +90,7 @@ jobs:
           '@ | Set-Content $build -Encoding ascii
           if ($env:RUN_PREVIEW_FIXTURES -eq 'true') {
             @'
-          "%GLIMM_CMAKE%" --build --preset windows-release --target lume-organizer-icon-host-test lume-window-layer-policy-test || exit /b 1
+          "%GLIMM_CMAKE%" --build --preset windows-release --target lume-organizer-icon-host-test lume-window-layer-policy-test lume-dock-application-layer-test || exit /b 1
           '@ | Add-Content $build -Encoding ascii
           }
           & $build
@@ -101,6 +101,12 @@ jobs:
         run: |
           $ctest = Join-Path (Split-Path $env:GLIMM_CMAKE) 'ctest.exe'
           & $ctest --test-dir ../build-artifacts/native-rebuild/release --output-on-failure --no-tests=error -R '^lume-(organizer-icon-host|window-layer-policy)-test$'
+          exit $LASTEXITCODE
+      - name: Check Dock toolbar on an isolated desktop
+        if: steps.fixtures.outputs.selected == 'true'
+        shell: pwsh
+        run: |
+          & ../build-artifacts/native-rebuild/release/lume-dock-application-layer-test.exe --toolbar-only
           exit $LASTEXITCODE
       - name: Stage Windows preview
         shell: pwsh

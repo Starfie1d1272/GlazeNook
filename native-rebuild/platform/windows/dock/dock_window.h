@@ -74,7 +74,7 @@ struct DockWindowPorts {
     std::function<bool(const dock::Item& source, const dock::Item& bin)> recycleItem;
     std::function<void()> layoutLost;
 };
-// The Dock: a glass bar at desktop level, positioned in the primary work
+// The Dock: a glass toolbar above ordinary applications, positioned in the work
 // area (bottom-centre by default), with a transparent icon layer above it so icons can magnify past the
 // bar (springy, Nexus-like). Pinned and running icons can be dragged to new
 // places, and files dragged in from outside open a gap where they will land.
