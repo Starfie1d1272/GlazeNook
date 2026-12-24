@@ -21,15 +21,18 @@ border still required by the system aborts capture and retires the scene without
 automatic retries. The foreground remains usable through transparent fallback;
 this does not reproduce the real-time glass appearance on Windows 10. The saved
 material preference is retained. A later explicit detach/attach can try again.
-Normal source/device failures keep their existing retry handling. No system
-capture permission is bypassed or changed by this fallback.
-
-`capture_compatibility.h` records known persistent Windows capture failures.
-When Windows reports `0x80070422` (the capture service is disabled), the worker
-stops automatic retries and keeps the foreground transparent. Diagnostic exports
-include `CaptureUnavailable` with the original error and
-`reason=capture-service-disabled`. Windows service settings are managed outside
-Lume.
+Normal source failures are recorded in the shared HWND capture registry, independently
+of the capture lease. Rejected targets get at most two attempts; other target
+failures use increasing delays and stop after eight. Other windows remain eligible.
+An unavailable capture service pauses new captures across all glass scenes for
+30 seconds, then 60 seconds; one recovery probe at a time can reopen the service
+after a valid first frame. A third service failure stops retries. A disabled service
+(0x80070422) stops immediately. Display changes, system resume and device removal
+reset this recovery policy. Already blocked system calls are not cancelled.
+The current transparent fallback and existing sources remain usable, without
+changing capture permission or Windows service settings. Diagnostics record the
+stage, target class, failure scope, attempt count and next delay; capture service
+stop reasons retain the original HRESULT.
 
 ## Build and stage
 

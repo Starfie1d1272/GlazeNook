@@ -20,7 +20,8 @@ dock::ProgramIdentity ShortcutIdentity(const std::string& path);
 std::string ShortcutTarget(const std::string& path);
 std::optional<std::string> InstalledAppShortcut(std::string_view appId);
 // Exact Shell registrations, keyed by executable. Run off the UI thread.
-std::map<std::string, std::string> DefaultInstalledAppIds(const std::set<std::string>& executableKeys);
+using InstalledApps = std::map<std::string, dock::ProgramIdentity>;
+InstalledApps DefaultInstalledApps(const std::set<std::string>& executableKeys);
 // Programs with a taskbar-style window (visible, unowned, not a tool window,
 // not cloaked), excluding this process and Explorer's shell windows.
 std::vector<dock::RunningApp> RunningApps();

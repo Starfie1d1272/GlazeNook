@@ -2,6 +2,7 @@
 #include "platform/windows/shell_location.h"
 #include "platform/windows/organizer/organizer_icon_client.h"
 #include <windows.h>
+#include "platform/windows/widget_ui/windows_theme.h"
 #include <algorithm>
 #include <deque>
 #include <future>
@@ -59,6 +60,21 @@ struct OrganizerIconCache::Impl {
             attempts.erase(oldest->first);cache.erase(oldest);
         }
     }
+    // Theme-specific app-list assets share the existing cache. Invalidate
+    // only AppsFolder entries, including any request already in flight.
+    bool RefreshTheme(){
+        const bool light=ThemeRegistryValue(L"SystemUsesLightTheme",0)!=0;
+        if(light==lightTheme)return false;
+        lightTheme=light;
+        bool refresh=false;
+        for(auto& [path,entry]:cache)if(IsAppsFolderItem(path)){
+            entry.requestedSize=0;
+            attempts.erase(path);
+            if(wanted.count(path))refresh=true;
+        }
+        if(IsAppsFolderItem(loading)){loadingSize=0;refresh=true;}
+        return refresh;
+    }
     bool SetPaths(const std::vector<std::wstring>& paths,Notify nextNotify,unsigned pixelSize){
         if(!pixelSize||pixelSize>256)return false;
         std::set<std::wstring> nextWanted;
@@ -74,6 +90,7 @@ struct OrganizerIconCache::Impl {
         bool launch=false,reap=false;
         {
             std::lock_guard<std::mutex> lock(mutex);
+            RefreshTheme();
             wanted=std::move(nextWanted);notify=std::move(nextNotify);
             if(pixelSize!=requestedSize){requestedSize=pixelSize;attempts.clear();}
             for(auto it=cache.begin();it!=cache.end();){
@@ -136,7 +153,9 @@ struct OrganizerIconCache::Impl {
             Notify callback;
             {
                 std::lock_guard<std::mutex> lock(mutex);
+                const bool stale=!loadingSize;
                 loading.clear();loadingSize=0;
+                if(stale)continue;
                 if(cancelled){accepting=false;break;}
                 const bool active=wanted.count(path)!=0;
                 if((active||keepRecent)&&pixelSize==requestedSize){
@@ -162,6 +181,7 @@ struct OrganizerIconCache::Impl {
         std::vector<std::wstring> paths;Notify callback;unsigned size=0;bool retry=false;
         {
             std::lock_guard<std::mutex> lock(mutex);
+            retry=RefreshTheme();
             for(auto& [path,entry]:cache)
                 if(wanted.count(path)&&!entry.pixels&&entry.requestedSize==requestedSize&&attempts[path]<6&&GetTickCount64()>=entry.retryAfter){
                     entry.requestedSize=0;retry=true;
@@ -193,6 +213,7 @@ struct OrganizerIconCache::Impl {
     std::map<std::wstring,CachedIcon> cache;
     std::map<std::wstring,unsigned> attempts;
     std::deque<std::wstring> queue;std::wstring loading;
+    bool lightTheme=false;
     unsigned requestedSize=64,loadingSize=0;
     std::uint64_t useSerial=0;
 };

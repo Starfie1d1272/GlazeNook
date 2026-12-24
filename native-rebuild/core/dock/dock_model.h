@@ -135,6 +135,7 @@ std::vector<Entry> PageItems(const std::vector<Entry>&, int page);
 enum class Kind { Launchpad, Lume, Pinned, Running, Separator, Collection, Window, SystemTray, StartMenu, NotificationArea };
 struct ProgramIdentity {
     std::string path, appId;  // Exact Windows AppUserModelID in UTF-8.
+    std::string name, iconPath;  // Display metadata only. Launch the original pin, including any arguments.
 };
 std::string ProgramKey(std::string_view path, std::string_view appId, const TextKey& pathKey);
 struct RunningApp {
@@ -144,6 +145,7 @@ struct RunningApp {
     std::vector<std::uint64_t> windows;
     std::string appId, iconPath;
     bool nativePackage = false; // Windows process identity matches this window and its executable is in the package.
+    std::string fallbackIconPath; // A window-provided icon belonging to this same AppUserModelID.
 };
 // A program window shown at the end of the Dock as a live thumbnail: every
 // window of a program that is not pinned, and minimized windows of pinned ones.
@@ -168,7 +170,7 @@ struct Item {
     std::string runningProgram;
     std::vector<std::uint64_t> animationWindows;
     std::vector<std::string> collectionPrograms;  // resolved targets, including apps that have not started yet
-    std::string appId, iconPath;
+    std::string appId, iconPath, fallbackIconPath;
 };
 // Items the user can drag to a new place, and drag off the Dock to remove.
 bool Movable(const Item&);

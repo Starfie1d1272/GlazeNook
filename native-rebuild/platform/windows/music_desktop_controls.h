@@ -71,6 +71,7 @@ public:
     bool Show();
     void Hide(); // Releases widget/material/decoded cover, not playback or SMTC.
     bool Visible() const;
+    bool ContentVisible() const;
     HWND Handle() const;
     widget::Preferences Bounds() const;
     widget::Preferences PreferredBounds() const;
