@@ -1465,10 +1465,10 @@ struct DockSession::Impl {
         };
         SetLastError(ERROR_SUCCESS);
         const UINT sent = send(count, input);
-        const DWORD error = GetLastError();
+        const DWORD inputError = GetLastError();
         diag::Log("dock", std::string(quickLinks ? "Quick Link" : "Start") +
             " input events accepted=" + std::to_string(sent) + "/" + std::to_string(count) +
-            (sent < count ? ", error=" + std::to_string(error) : ""));
+            (sent < count ? ", error=" + std::to_string(inputError) : ""));
         if (sent && sent < count) {
             // A short write must only release keys that this request pressed.
             const UINT releases = sent == 2 ? 2u : 1u;
