@@ -1,6 +1,7 @@
 #include "core/organizer/organizer_model.h"
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <set>
 #include <utility>
 #include <unordered_map>
@@ -315,7 +316,8 @@ Change DeleteTab(State& state,std::string_view tabId){
     if(tab->desktopRole==DesktopRole::Applications)state.applicationsRetired=true;
     if(tab->desktopRole==DesktopRole::Files)state.filesRetired=true;
     std::vector<std::string> dismissed;
-    if(tab->desktopRole==DesktopRole::None)for(const auto& item:tab->items)if(item.desktop)dismissed.push_back(item.path);
+    for(const auto& item:tab->items)
+        if(item.desktop&&(tab->desktopRole==DesktopRole::None||item.manualPlacement))dismissed.push_back(item.path);
     if(tab->parent.empty())PromoteFirstChild(state,id);
     else{auto* host=Find(state,tab->parent);if(host&&host->active==id)host->active.clear();}
     state.collections.erase(std::find_if(state.collections.begin(),state.collections.end(),
@@ -327,17 +329,31 @@ Change MoveItems(State& state,std::string_view fromId,std::string_view toId,cons
     auto* from=Find(state,fromId);auto* to=Find(state,toId);
     if(!from||!to||!pathKey||itemIds.empty())return Change::Invalid;
     if(from==to)return Change::Unchanged;
-    std::set<std::string> keys;for(const auto& item:to->items)keys.insert(pathKey(item.path));
     std::set<std::string> wanted(itemIds.begin(),itemIds.end());
     std::vector<Item> moving,staying;
-    for(auto& item:from->items)(wanted.count(item.id)?moving:staying).push_back(item);
+    for(const auto& item:from->items)(wanted.count(item.id)?moving:staying).push_back(item);
     if(moving.size()!=wanted.size())return Change::Invalid;
-    std::set<std::string> ids;for(const auto& item:to->items)ids.insert(item.id);
-    for(auto& item:moving){
-        if(!keys.insert(pathKey(item.path)).second)continue;
-        if(ids.count(item.id))return Change::Invalid;
-        to->items.push_back(std::move(item));
+    auto destination=to->items;
+    std::map<std::string,std::size_t> paths;
+    std::set<std::string> ids;
+    for(std::size_t i=0;i<destination.size();++i){
+        paths.emplace(pathKey(destination[i].path),i);ids.insert(destination[i].id);
     }
+    for(auto& item:moving){
+        const auto [at,inserted]=paths.emplace(pathKey(item.path),destination.size());
+        if(!inserted){
+            // Merge provenance into the existing target reference instead
+            // of losing the user's placement when the path is already there.
+            auto& existing=destination[at->second];
+            existing.desktop|=item.desktop;
+            existing.manualPlacement=true;
+            continue;
+        }
+        if(!ids.insert(item.id).second)return Change::Invalid;
+        item.manualPlacement=true;
+        destination.push_back(std::move(item));
+    }
+    to->items=std::move(destination);
     from->items=std::move(staying);
     return Change::Changed;
 }
@@ -358,7 +374,7 @@ Change AddItems(Collection& collection,const std::vector<Item>& batch,const Text
         const auto key=pathKey(*path);if(key.empty())return Change::Invalid;
         if(paths.count(key))continue;
         if(!ValidId(item.id)||!ids.insert(item.id).second||!Kind(item.kind))return Change::Invalid;
-        paths.insert(key);items.push_back({item.id,*path,DisplayName(*path,item.kind),item.kind,item.desktop});
+        paths.insert(key);items.push_back({item.id,*path,DisplayName(*path,item.kind),item.kind,item.desktop,item.manualPlacement});
     }
     if(items.size()==collection.items.size())return Change::Unchanged;
     collection.items=std::move(items);return Change::Changed;

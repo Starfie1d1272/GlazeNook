@@ -1008,9 +1008,23 @@ int ReturnOrganizerDrop(){
     route=Route::Rejected;gesture();
     Expect(organizer::Find(session.Snapshot(),"default")->items.size()==1&&organizer::Find(session.Snapshot(),"11111111-1111-1111-1111-111111111111")->items.size()==1,
         "rejected target preserves source reference");
+    const auto secondId=organizer::Find(session.Snapshot(),"default")->items.front().id;
     route=Route::Tab;gesture();
     Expect(organizer::Find(session.Snapshot(),"default")->items.empty()&&organizer::Find(session.Snapshot(),"22222222-2222-2222-2222-222222222222")->items.size()==1&&
-        organizer::Find(session.Snapshot(),"22222222-2222-2222-2222-222222222222")->items.front().path==second.u8string(),"same-window tab transfer removes from captured source collection");
+        organizer::Find(session.Snapshot(),"22222222-2222-2222-2222-222222222222")->items.front().path==second.u8string()&&
+        organizer::Find(session.Snapshot(),"22222222-2222-2222-2222-222222222222")->items.front().id==secondId,
+        "same-window OLE tab transfer preserves captured source identity");
+    // Move the same icon directly back across tabs without entering OLE.
+    OrganizerViewState tabView;tabView.tabs={L"Source",L"Target"};tabView.activeTab=1;
+    const auto layout=LayoutOrganizer(420,392,*organizer::ActiveTab(session.Snapshot(),"default"),tabView);
+    const auto tabPoint=Point(window,layout.tabs[0]);
+    SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,Point(window,layout.cells.front().bounds));
+    SendMessageW(window,WM_MOUSEMOVE,MK_LBUTTON,tabPoint);
+    SendMessageW(window,WM_LBUTTONUP,0,tabPoint);Pump();
+    Expect(organizer::Find(session.Snapshot(),"default")->items.size()==1&&
+        organizer::Find(session.Snapshot(),"default")->items.front().id==secondId&&
+        organizer::Find(session.Snapshot(),"22222222-2222-2222-2222-222222222222")->items.empty(),
+        "direct tab drag transfers the original reference without entering OLE");
     Expect(callbacks==4&&std::filesystem::exists(first)&&std::filesystem::exists(second),"return and transfer preserve original files");
     session.Shutdown();Pump();std::cout<<"PASS organizer return-to-source, cross-window, rejected and grouped-tab OLE drops\n";return 0;
 }

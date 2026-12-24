@@ -26,6 +26,7 @@ struct Item {
     std::string id,path,name;
     ItemKind kind=ItemKind::File;
     bool desktop=false; // An automatically maintained reference to an actual desktop entry.
+    bool manualPlacement=false; // The user explicitly chose this collection over automatic classification.
 };
 struct Collection {
     std::string id,title;
