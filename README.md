@@ -1,6 +1,7 @@
-# Glimm
-
-<img src="native-rebuild/ui/assets/glimm.svg" alt="Glimm 图标" width="96" height="96">
+<p align="center">
+  <img src="native-rebuild/ui/assets/glimm.svg" alt="Glimm 图标" width="96" height="96">
+</p>
+<h1 align="center">Glimm</h1>
 
 Glimm 是一款面向 Windows 11 的开源桌面工具。它基于 [Lume Desktop](https://github.com/HloongDev/Lumedesktop) 精简，独立维护，优先使用本地文件和设置。
 
