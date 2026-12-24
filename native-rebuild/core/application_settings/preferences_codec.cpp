@@ -194,17 +194,18 @@ StartupEntryKind ClassifyStartupEntry(const StartupEntry& entry, std::wstring_vi
         if (arguments == L" --tray-only" && SamePath(path, executable)) return StartupEntryKind::Current;
         const auto directoryEnd = path.find_last_of(L"\\/");
         const auto name = path.substr(directoryEnd + 1);
+        const auto executableEnd = executable.find_last_of(L"\\/");
         // 仅迁移同目录、文件名和参数均匹配的历史启动命令。
         if ((SamePath(name, L"lume.exe") && arguments == L" -tray-only") ||
             (SamePath(name, L"GlazeNook.exe") && arguments == L" --tray-only" &&
-             SamePath(executable.substr(executable.find_last_of(L"\\/") + 1), L"Glimm.exe"))) {
-            const auto executableEnd = executable.find_last_of(L"\\/");
+             SamePath(executable.substr(executableEnd + 1), L"Glimm.exe"))) {
             if (executableEnd != std::wstring_view::npos &&
                 SamePath(path.substr(0, directoryEnd + 1), executable.substr(0, executableEnd + 1)))
                 return StartupEntryKind::Legacy;
             return StartupEntryKind::OtherInstallation;
         }
-        if ((SamePath(name, L"Glimm.exe") || SamePath(name, L"GlazeNook.exe") || SamePath(name, L"LumeShell.exe")) && arguments == L" --tray-only")
+        if ((SamePath(name, L"Glimm.exe") || SamePath(name, L"GlazeNook.exe") ||
+             SamePath(name, L"LumeShell.exe")) && arguments == L" --tray-only")
             return StartupEntryKind::OtherInstallation;
     } catch (...) {}
     return StartupEntryKind::Foreign;

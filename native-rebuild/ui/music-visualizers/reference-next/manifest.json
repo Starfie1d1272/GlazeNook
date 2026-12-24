@@ -595,7 +595,7 @@
   "adapters": {
     "src/entry.tsx": "f43baff40b6f5b8c05ffc5ef1f12807de79587f487afb4db36dd68db29db655f",
     "src/protocol.js": "b86e48d0d98a4e616ac8a7688d18dab55079e7b7df44bad970634f1ef6a5513c",
-    "index.html": "1596a579130e7a1885be843db8b5920cfd8c22b196cc09c2aec3bb831b958c07",
+    "index.html": "c071db66ce99292873f9546ac86e19b10799b554928a73e123932733559f09ee",
     "../../music-preference-values.js": "f6e83e403df1005a632d4a8ec55f1406a0ac721139437ebc4b7ff7135a10d1fa",
     "../reference/src/protocol.js": "99b64b48a761c0449bc0adc4a11c7273e76cf04b14b56ba523647f4da6e6f801"
   },
