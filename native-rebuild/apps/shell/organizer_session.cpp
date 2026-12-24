@@ -1904,22 +1904,22 @@ struct OrganizerSession::Impl {
         });
     }
     bool ReceiveReferenceDrag(std::string_view target,const std::vector<std::string>& paths){
-        auto& drag=*referenceDrag;
-        const auto* source=organizer::Find(state,drag.source);
-        if(!source||drag.accepted||paths.empty())return false;
+        auto& transfer=*referenceDrag;
+        const auto* source=organizer::Find(state,transfer.source);
+        if(!source||transfer.accepted||paths.empty())return false;
         std::map<std::string,std::string> selected;
         for(const auto& item:source->items)
-            if(std::find(drag.ids.begin(),drag.ids.end(),item.id)!=drag.ids.end())selected.emplace(PathKey(item.path),item.id);
+            if(std::find(transfer.ids.begin(),transfer.ids.end(),item.id)!=transfer.ids.end())selected.emplace(PathKey(item.path),item.id);
         std::vector<std::string> ids;
-        for(const auto& path:paths){
-            const auto normalized=organizer::NormalizeLocalPath(path);
+        for(const auto& input:paths){
+            const auto normalized=organizer::NormalizeLocalPath(input);
             if(!normalized)return false;
             const auto found=selected.find(PathKey(*normalized));
             if(found==selected.end())return false;
             ids.push_back(found->second);
         }
-        drag.accepted=TransferItems(drag.source,target,ids);
-        return drag.accepted;
+        transfer.accepted=TransferItems(transfer.source,target,ids);
+        return transfer.accepted;
     }
     bool AddPaths(std::string_view collectionId,const std::vector<std::string>& paths){
         auto* collection=organizer::Find(state,collectionId);
