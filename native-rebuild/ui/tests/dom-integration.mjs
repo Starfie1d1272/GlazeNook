@@ -167,7 +167,7 @@ try {
   success.click('[data-open="clock"]');
   assert.equal(document.querySelector('[data-action="toggle"]'),null);
   success.click('[data-tab="details"]');
-  assert.match(document.querySelector('.settings-body').textContent,/组件可独立启用，桌面位置随拖拽保存。退出 Lume 时，组件会一同关闭。/);
+  assert.match(document.querySelector('.settings-body').textContent,/组件可独立启用，桌面位置随拖拽保存。退出 Glimm 时，组件会一同关闭。/);
   success.receive({version:1,type:'navigate',page:'clock'});
   assert.ok(document.querySelector('#clock-style'), 'native Open Settings restores settings tab even on clock details');
   success.cleanup();
@@ -223,7 +223,7 @@ try {
   assert.equal(manual.commands.at(-1),'v1|calendar|reset');
   manual.receive(calendarMessage({saved:true,result:'applied'}));
   manual.click('[data-tab="details"]');
-  assert.match(document.querySelector('.settings-body').textContent,/日程仅保存在本机.*从托盘退出 Lume 后不再提醒/);
+  assert.match(document.querySelector('.settings-body').textContent,/日程仅保存在本机.*从托盘退出 Glimm 后不再提醒/);
   manual.receive({version:1,type:'navigate',page:'calendar'});
   assert.ok(document.querySelector('#calendar-theme'));
   manual.click('[data-action="back"]');

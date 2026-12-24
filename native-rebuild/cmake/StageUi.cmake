@@ -17,6 +17,8 @@ foreach(relative IN LISTS previous_ui_files)
     file(REMOVE "${UI_DESTINATION}/${relative}")
   endif()
 endforeach()
+# Incremental builds can still contain the previous preview icon.
+file(REMOVE "${UI_DESTINATION}/assets/glazenook.svg")
 # A former build-time extractor lived at this path; never ship it as page code.
 file(REMOVE "${UI_DESTINATION}/extract-reference.mjs")
 # Local browser mockup uses a development-only wallpaper route.

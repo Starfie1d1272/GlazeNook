@@ -51,7 +51,7 @@ std::wstring DumpName(const wchar_t* kind) {
     SYSTEMTIME now{};
     GetLocalTime(&now);
     wchar_t name[96]{};
-    swprintf_s(name, L"LumeShell-%ls-%04u%02u%02u-%02u%02u%02u-%lu.dmp", kind, now.wYear, now.wMonth, now.wDay, now.wHour,
+    swprintf_s(name, L"Glimm-%ls-%04u%02u%02u-%02u%02u%02u-%lu.dmp", kind, now.wYear, now.wMonth, now.wDay, now.wHour,
                now.wMinute, now.wSecond, GetCurrentProcessId());
     return name;
 }
@@ -61,7 +61,8 @@ void PruneDumps(const std::filesystem::path& folder) {
     std::vector<std::filesystem::directory_entry> dumps;
     for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
         if (!entry.is_regular_file(error) || entry.is_symlink(error) ||
-            entry.path().filename().wstring().rfind(L"LumeShell-", 0) != 0 || entry.path().extension() != L".dmp") continue;
+            (entry.path().filename().wstring().rfind(L"LumeShell-", 0) != 0 &&
+             entry.path().filename().wstring().rfind(L"Glimm-", 0) != 0) || entry.path().extension() != L".dmp") continue;
         const auto bytes = entry.file_size(error);
         if (!error && bytes > MaxDumpBytes) { std::filesystem::remove(entry.path(), error); continue; }
         if (!error) dumps.push_back(entry);
@@ -109,7 +110,7 @@ void WriteDump(EXCEPTION_POINTERS* exception, const wchar_t* kind) {
 [[noreturn]] void FatalExit(const char* reason) {
     static volatile LONG entered = 0;
     if (!InterlockedExchange(&entered, 1)) {
-        CrashLog(std::string("LumeShell aborted: ") + reason);
+        CrashLog(std::string("Glimm aborted: ") + reason);
         WriteDump(nullptr, L"abort");
     }
     TerminateProcess(GetCurrentProcess(), 3);
@@ -132,7 +133,7 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS* exception) {
                                       static_cast<LPCWSTR>(address), &module))
         GetModuleFileNameW(module, moduleName, MAX_PATH);
     char line[640]{};
-    std::snprintf(line, sizeof(line), "LumeShell crashed: %s at %p in %ls (+0x%llx)", ExitCodeText(code).c_str(), address,
+    std::snprintf(line, sizeof(line), "Glimm crashed: %s at %p in %ls (+0x%llx)", ExitCodeText(code).c_str(), address,
                   moduleName[0] ? std::filesystem::path(moduleName).filename().c_str() : L"?",
                   module ? static_cast<unsigned long long>(static_cast<const char*>(address) - reinterpret_cast<const char*>(module)) : 0ull);
     CrashLog(line);

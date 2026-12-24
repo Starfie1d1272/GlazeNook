@@ -10,15 +10,18 @@ $commit = git -C $repo rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or $commit -cnotmatch '^[a-f0-9]{40}$') { throw 'Cannot resolve build commit.' }
 if ($env:GITHUB_SHA -and $env:GITHUB_SHA -cne $commit) { throw 'Build and workflow commits differ.' }
 
-$stage = Join-Path $OutputDirectory 'GlazeNook'
-$zip = Join-Path $OutputDirectory "GlazeNook-Windows-x64-$($commit.Substring(0,12)).zip"
+$stage = Join-Path $OutputDirectory 'Glimm'
+$zip = Join-Path $OutputDirectory "Glimm-Windows-x64-$($commit.Substring(0,12)).zip"
 if ((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $zip)) { throw 'Use a clean output directory.' }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
-foreach ($product in @('GlazeNook.exe','LumeIconHost.exe','LumeGlass.dll','LumeGlass.NOTICE',
+foreach ($product in @('Glimm.exe','LumeIconHost.exe','LumeGlass.dll','LumeGlass.NOTICE',
     'WebView2Loader.dll','WebView2-LICENSE.txt','WebView2-NOTICE.txt','ui','taskbar-runtime',
     'LumeMinimizeHost64.exe','LumeMinimizeHost32.exe','LumeMinimizeHook64.dll','LumeMinimizeHook32.dll',
     'LumeMinimize.NOTICE.md','LumeMinimize.SOURCES.md')) {
     Copy-Item -LiteralPath (Join-Path $build $product) -Destination $stage -Recurse
+}
+if (!(Test-Path -LiteralPath (Join-Path $stage 'ui/assets/glimm.svg') -PathType Leaf)) {
+    throw 'Missing Glimm icon in preview.'
 }
 foreach ($font in @('GeosansLight.ttf','Ruthligos.ttf','Anurati.otf',
     'Futurist Fixed-width.ttf','Quicksand.otf','Allura.otf')) {
@@ -26,7 +29,7 @@ foreach ($font in @('GeosansLight.ttf','Ruthligos.ttf','Anurati.otf',
         throw "Missing clock font in preview: $font"
     }
 }
-foreach ($asset in @('notifications/off-work-squidward.png','notifications/off-work-squidward.wav')) {
+foreach ($asset in @('glazenook.svg','notifications/off-work-squidward.png','notifications/off-work-squidward.wav')) {
     if (Test-Path -LiteralPath (Join-Path $stage "ui/assets/$asset")) {
         throw "Unexpected asset in preview: $asset"
     }
@@ -44,18 +47,21 @@ Copy-Item -LiteralPath (Join-Path $native 'platform/windows/widget_ui/LICENSE') 
 Copy-Item -LiteralPath (Join-Path $native 'platform/windows/widget_ui/SOURCES.md') -Destination (Join-Path $stage 'WidgetUI-SOURCES.md')
 
 @"
-GlazeNook | Windows x64 preview
-Source: https://github.com/Starfie1d1272/GlazeNook/tree/$commit
+Glimm | Windows x64 preview
+Source: https://github.com/Starfie1d1272/Glimm/tree/$commit
+Feedback: https://github.com/Starfie1d1272/Glimm/issues/new
 
-Extract the whole GlazeNook folder, then run GlazeNook.exe.
+Extract the whole Glimm folder into a new location, then run Glimm.exe.
+Upgrading from GlazeNook? Exit it from the tray first. Glimm uses your
+existing settings. Point any shortcuts at Glimm.exe and keep your data folder.
 Requires Windows 11 x64 and Microsoft Edge WebView2 Runtime:
 https://developer.microsoft.com/microsoft-edge/webview2/#download
 
-Exit Lume from its tray menu before starting GlazeNook. Exit GlazeNook
+Exit Lume from its tray menu before starting Glimm. Exit Glimm
 from its tray menu before starting Lume again or deleting the test folder.
 The two apps use separate data. To import selected preferences once, exit both
 apps and run import-lume-preferences.ps1 with -SourceDirectory <Lume data folder>.
-It preserves existing GlazeNook preference files.
+This skips existing Glimm preference files.
 When trying a newer folder, the app keeps using its registered data directory.
 Keep the old data directory; do not delete it along with an older build.
 This preview supports local image wallpaper, Windows system media controls,

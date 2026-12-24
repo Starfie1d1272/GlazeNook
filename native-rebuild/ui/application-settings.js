@@ -15,15 +15,15 @@ const defaultPerformanceSettings={fullscreenBehavior:'pause',focusBehavior:'igno
   displayPausePolicy:'per-display',algorithm:'grid'};
 const text={
   'zh-CN':{
-    settings:'设置',categories:'设置分类',back:'返回',general:'通用',performance:'性能设置',user:'用户设置',autostart:'开机启动',updateReminders:'更新提醒',diagnostics:'诊断与维护',support:'问题反馈',about:'关于',agreement:'用户协议',
-    supportDescription:'遇到组件不显示、材质失效、任务栏异常、壁纸卡顿或程序崩溃时，生成一份诊断报告发给我们，我们可以据此直接定位原因。',
-    supportPrivacy:'报告包含系统与显卡信息、各组件状态、运行日志和崩溃记录，不包含账号密码、登录凭据和位置信息。报告只保存在你的桌面，由你决定发给谁。',
+    settings:'设置',categories:'设置分类',back:'返回',general:'通用',performance:'性能设置',user:'用户设置',autostart:'开机启动',updateReminders:'更新提醒',diagnostics:'诊断与维护',support:'问题反馈',about:'关于',agreement:'用户协议',previewInfo:'使用与隐私',previewDetails:'Glimm 是基于 Lume Desktop 的开源 Windows 桌面工具（AGPL-3.0）。设置、待办和本地壁纸保存在本机。天气等功能会联网获取数据。诊断报告由你选择是否分享。',
+    supportDescription:'请在 GitHub 上说明复现步骤、预期结果和实际表现。需要补充系统信息时，可在这里生成诊断报告。',
+    supportPrivacy:'报告保存在桌面，包含系统和显卡信息、组件状态、日志及崩溃记录。分享前请检查内容，移除个人信息。',
     supportCreate:'生成诊断报告',supportLogs:'打开日志文件夹',supportWorking:'正在生成诊断报告…',
-    supportCopy:'复制诊断信息',supportCopying:'正在收集诊断信息…',supportCopied:'诊断信息已复制，可直接粘贴到评论区或聊天里。',
+    supportCopy:'复制诊断信息',supportCopying:'正在收集诊断信息…',supportCopied:'诊断信息已复制，分享前请检查内容。',
     supportChecks:'启动自检',supportChecking:'正在检查…',supportCheckOk:'正常',supportCheckProblem:'异常',supportCheckUnknown:'未知',supportFix:'建议：',
-    supportHelp:'解决方式请查看',supportDocument:'官方bug解决文档',
-    supportDone:'已保存到桌面：{file}，请把这个文件发给我们。',supportFailed:'生成失败：{error}',supportUnavailable:'当前无法生成诊断报告。',
-    language:'语言',languageDescription:'选择 GlazeNook 的显示语言。',
+    supportHelp:'查看或提交问题',supportDocument:'Glimm Issues',
+    supportDone:'已保存到桌面：{file}。',supportFailed:'生成失败：{error}',supportUnavailable:'当前无法生成诊断报告。',
+    language:'语言',languageDescription:'选择 Glimm 的显示语言。',
     interfaceScale:'界面缩放',interfaceScaleRatio:'缩放比例',
     interfaceScaleDescription:'等比例调整管理界面的窗口、文字和控件大小，默认 75%。',
     pauseWhenFullscreen:'其他应用全屏时',pauseWhenFocused:'其他应用获得焦点时',pauseOnBattery:'使用电池供电时',
@@ -32,19 +32,19 @@ const text={
     perDisplay:'每个屏幕分别判断',allDisplays:'任一屏幕触发时暂停全部屏幕',
     algorithmForeground:'前台应用',algorithmAll:'所有应用',algorithmGrid:'Grid 网格',
     performanceDescription:'设置动态壁纸在全屏应用、系统电源状态和不同屏幕下的播放策略。',
-    autostartLabel:'开机时自动启动 GlazeNook',
-    dataFolder:'用户数据目录',dataFolderDescription:'更改后，完全退出 GlazeNook 再启动即可迁移设置、待办等数据。',
-    dataFolderPending:'完全退出 GlazeNook 再启动后，设置、待办等数据将迁移到：{path}',
+    autostartLabel:'开机时自动启动 Glimm',
+    dataFolder:'用户数据目录',dataFolderDescription:'更改后，完全退出 Glimm 再启动即可迁移设置、待办等数据。',
+    dataFolderPending:'完全退出 Glimm 再启动后，设置、待办等数据将迁移到：{path}',
     dataFolderCancel:'重新选择当前目录可取消迁移。',
     'data-directory-invalid':'请选择有效文件夹，不能选择磁盘根目录或与当前目录互相包含的文件夹。',
     'data-directory-unwritable':'无法写入所选目录，请选择有写入权限的文件夹。',
-    'data-directory-unavailable':'原数据目录暂时不可用，本次使用备用目录。请检查原目录所在的磁盘，完全退出 GlazeNook 后再启动。',
+    'data-directory-unavailable':'原数据目录暂时不可用，本次使用备用目录。请检查原目录所在的磁盘，完全退出 Glimm 后再启动。',
     'data-directory-conflict':'目标目录已有同名数据，请选择空文件夹。',
     'data-directory-save':'无法保存目录更改，请重试。',
     'data-move':'数据迁移失败，仍在使用原目录。请重新选择文件夹。',
     wallpaperFolder:'本地壁纸目录',wallpaperFolderDescription:'本地导入的图片保存在这里。',
     changeFolder:'更改…',
-    autostartDescription:'登录 Windows 后自动启动 GlazeNook。',version:'版本',preview:'预览版',checkUpdate:'检查更新',
+    autostartDescription:'登录 Windows 后自动启动 Glimm。',version:'版本',preview:'预览版',checkUpdate:'检查更新',
     downloadUpdate:'下载并安装',installUpdate:'立即安装',loading:'正在读取设置...',saving:'正在保存...',
     checking:'正在检查更新...',current:'已是最新版本',available:'发现兼容的新版本',incompatible:'此更新与当前版本不兼容，不能直接安装。',
     downloading:'正在下载更新',ready:'更新已下载，可以安装',installing:'正在启动安装程序...',error:'检查或更新失败，请重试。',
@@ -55,7 +55,7 @@ const text={
     startupRollback:'开机启动设置恢复失败，请重试。',updateDisabled:'此版本暂不支持下载或安装更新。',
     startupConflict:'检测到其他安装目录或未知启动项，未作更改。',
     updateInvalid:'更新信息验证失败，不能安装。',updateTimeout:'检查更新超时，请重试。',updateCancelled:'已取消检查更新。',
-    diagnosticDescription:'GlazeNook 会自动记录各模块的错误状态；你只需在需要时补充现象，再复制或导出诊断摘要。',
+    diagnosticDescription:'Glimm 会自动记录各模块的错误状态；你只需在需要时补充现象，再复制或导出诊断摘要。',
     diagnosticPrivacy:'运行摘要自动保存在本机，复制或导出后由你决定是否分享，不会自动上传。窗口和运行状态不能证明每个像素都已正确显示。',
     diagnosticSummary:'问题描述（可选）',diagnosticSummaryPlaceholder:'如果愿意，可以补充你看到的现象',
     diagnosticCopy:'复制诊断摘要',diagnosticExport:'导出诊断包',
@@ -69,15 +69,15 @@ const text={
     diagnosticClearConfirm:'确定清除问题记录和运行事件吗？',
   },
   en:{
-    settings:'Settings',categories:'Settings categories',back:'Back',general:'General',performance:'Performance',user:'User settings',autostart:'Startup',updateReminders:'Update reminders',diagnostics:'Diagnostics & maintenance',support:'Report a problem',about:'About',agreement:'User agreement',
-    supportDescription:'If a component does not show, materials stop working, the taskbar misbehaves, the wallpaper stutters or GlazeNook crashes, create a diagnostic report and send it to us so the cause can be found directly.',
-    supportPrivacy:'The report contains system and graphics information, component states, runtime logs and crash records. It never includes passwords, sign-in credentials or your location. It is saved on your desktop and you decide who receives it.',
+    settings:'Settings',categories:'Settings categories',back:'Back',general:'General',performance:'Performance',user:'User settings',autostart:'Startup',updateReminders:'Update reminders',diagnostics:'Diagnostics & maintenance',support:'Report a problem',about:'About',agreement:'User agreement',previewInfo:'Usage and privacy',previewDetails:'Glimm is an open-source Windows desktop tool based on Lume Desktop (AGPL-3.0). Settings, tasks and local wallpapers stay on this device. Features such as weather fetch data online. You decide whether to share diagnostic reports.',
+    supportDescription:'Describe what you did, what you expected and what happened in a GitHub issue. You can generate a report here to add system details.',
+    supportPrivacy:'The report is saved to your desktop and includes system and graphics details, component states, logs and crash records. Remove personal information before sharing.',
     supportCreate:'Create diagnostic report',supportLogs:'Open log folder',supportWorking:'Creating the diagnostic report…',
-    supportCopy:'Copy diagnostic info',supportCopying:'Collecting diagnostic info…',supportCopied:'Diagnostic info copied. Paste it into a comment or chat.',
+    supportCopy:'Copy diagnostic info',supportCopying:'Collecting diagnostic info…',supportCopied:'Diagnostic info copied. Review it before sharing.',
     supportChecks:'Startup self-check',supportChecking:'Checking…',supportCheckOk:'OK',supportCheckProblem:'Problem',supportCheckUnknown:'Unknown',supportFix:'Suggestion: ',
-    supportHelp:'For solutions, see',supportDocument:'Official bug troubleshooting guide',
-    supportDone:'Saved to your desktop: {file}. Please send this file to us.',supportFailed:'Could not create the report: {error}',supportUnavailable:'The diagnostic report is not available right now.',
-    language:'Language',languageDescription:'Choose the display language for Lume.',
+    supportHelp:'View or report problems on',supportDocument:'Glimm Issues',
+    supportDone:'Saved to your desktop: {file}.',supportFailed:'Could not create the report: {error}',supportUnavailable:'The diagnostic report is not available right now.',
+    language:'Language',languageDescription:'Choose the display language for Glimm.',
     interfaceScale:'Interface scale',interfaceScaleRatio:'Scale',
     interfaceScaleDescription:'Scale the manager window, text and controls together. Default: 75%.',
     pauseWhenFullscreen:'When another app is fullscreen',pauseWhenFocused:'When another app is in focus',pauseOnBattery:'When running on battery',
@@ -86,19 +86,19 @@ const text={
     perDisplay:'Handle each display separately',allDisplays:'Pause all displays when any display triggers',
     algorithmForeground:'Foreground app',algorithmAll:'All apps',algorithmGrid:'Grid',
     performanceDescription:'Choose how dynamic wallpapers respond to fullscreen apps, system power state and multiple displays.',
-    autostartLabel:'Start GlazeNook with Windows',
-    dataFolder:'User data folder',dataFolderDescription:'After changing the folder, fully quit and restart GlazeNook to move your settings, tasks and related data.',
-    dataFolderPending:'Once you fully quit and restart Lume, your settings, tasks and related data will move to: {path}',
+    autostartLabel:'Start Glimm with Windows',
+    dataFolder:'User data folder',dataFolderDescription:'After changing the folder, fully quit and restart Glimm to move your settings, tasks and related data.',
+    dataFolderPending:'Once you fully quit and restart Glimm, your settings, tasks and related data will move to: {path}',
     dataFolderCancel:'Select the current folder again to cancel the move.',
     'data-directory-invalid':'Choose a valid folder other than a drive root, a parent of the current folder or a folder inside it.',
-    'data-directory-unwritable':'Lume cannot write to this folder. Choose a folder with write access.',
-    'data-directory-unavailable':'Your configured data folder is temporarily unavailable. GlazeNook is using a fallback folder for this session. Check the original drive, then fully quit and restart Lume.',
+    'data-directory-unwritable':'Glimm cannot write to this folder. Choose a folder with write access.',
+    'data-directory-unavailable':'Your configured data folder is temporarily unavailable. Glimm is using a fallback folder for this session. Check the original drive, then fully quit and restart Glimm.',
     'data-directory-conflict':'The destination already contains data with the same name. Choose an empty folder.',
     'data-directory-save':'Could not save the folder change. Please try again.',
-    'data-move':'The move failed. GlazeNook is still using the original folder. Please choose a folder again.',
+    'data-move':'The move failed. Glimm is still using the original folder. Please choose a folder again.',
     wallpaperFolder:'Wallpaper folder',wallpaperFolderDescription:'Imported local images are stored here.',
     changeFolder:'Change…',
-    autostartDescription:'Start GlazeNook automatically when you sign in to Windows.',version:'Version',preview:'Preview',checkUpdate:'Check for updates',
+    autostartDescription:'Start Glimm automatically when you sign in to Windows.',version:'Version',preview:'Preview',checkUpdate:'Check for updates',
     downloadUpdate:'Download and install',installUpdate:'Install now',loading:'Loading settings...',saving:'Saving...',
     checking:'Checking for updates...',current:'You are up to date',available:'A compatible update is available',
     incompatible:'This update is incompatible and cannot be installed directly.',downloading:'Downloading update',
@@ -113,7 +113,7 @@ const text={
     updateDisabled:'Downloading and installing updates is not supported in this version.',
     updateInvalid:'Update verification failed. The update cannot be installed.',updateTimeout:'The update check timed out. Please try again.',
     updateCancelled:'Update check cancelled.',
-    diagnosticDescription:'Lume records module health and error states automatically. Add a note only if you want, then copy or export the redacted summary.',
+    diagnosticDescription:'Glimm records module health and error states automatically. Add a note only if you want, then copy or export the redacted summary.',
     diagnosticPrivacy:'Runtime summaries are stored locally. You choose whether to share an export; nothing is uploaded automatically. Window and runtime state cannot prove every pixel is rendered correctly.',
     diagnosticSummary:'Additional description (optional)',diagnosticSummaryPlaceholder:'Add what you saw if you want to provide more context',
     diagnosticCopy:'Copy diagnostic summary',diagnosticExport:'Export diagnostic package',
@@ -223,7 +223,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <div class="application-settings__field"><div class="application-settings__label" data-settings-text="supportChecks"></div>
     <div class="application-settings__diagnostics-evidence" data-support-checks></div></div>
     <p class="application-settings__support-help"><span data-settings-text="supportHelp"></span>
-    <a href="https://github.com/Starfie1d1272/GlazeNook/issues" target="_blank" rel="noopener" data-support-action="open-help" data-settings-text="supportDocument"></a></p></div>
+    <a href="https://github.com/Starfie1d1272/Glimm/issues" target="_blank" rel="noopener" data-support-action="open-help" data-settings-text="supportDocument"></a></p></div>
     <div class="application-settings__panel application-settings__diagnostics" data-settings-panel="diagnostics" hidden>
     <div class="application-settings__diagnostics-intro"><div class="application-settings__label" data-settings-text="diagnostics"></div>
     <p class="application-settings__description" data-settings-text="diagnosticDescription"></p>
@@ -242,11 +242,11 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <div class="application-settings__diagnostics-evidence" data-diagnostic-evidence></div>
     </div>
     <div class="application-settings__panel application-settings__about" data-settings-panel="about" hidden>
-    <div class="application-settings__brand"><div class="application-settings__logo"><img src="assets/glazenook.svg" alt="" width="40" height="40"></div><div class="application-settings__brand-name">GlazeNook</div>
+    <div class="application-settings__brand"><div class="application-settings__logo"><img src="assets/glimm.svg" alt="" width="40" height="40"></div><div class="application-settings__brand-name">Glimm</div>
     <div class="application-settings__version"><span data-settings-text="${localPreview?"preview":"version"}"></span>${localPreview?"":" 1.1.7"}</div>
     <div class="application-settings__update-actions"${localPreview?" hidden":""}>${['checkUpdate','downloadUpdate','installUpdate'].map(action=>`<button type="button" data-settings-action="${action}">${action==='checkUpdate'?REFRESH_ICON:`<span class="application-settings__glyph" aria-hidden="true">${action==='downloadUpdate'?'&#xE896;':'&#xE74E;'}</span>`}<span data-settings-text="${action}"></span></button>`).join('')}</div>
     <div data-update-status role="status" aria-live="polite"></div><progress data-update-progress max="100" hidden></progress></div>
-    <div class="application-settings__copyright">Copyright 2026 LumeDesktop · GlazeNook · <button type="button" class="application-settings__legal" data-settings-legal data-settings-text="agreement"></button></div><div class="application-settings__legal-text" data-settings-legal-text hidden></div></div></div>
+    <div class="application-settings__copyright">Copyright 2026 LumeDesktop · Glimm · <button type="button" class="application-settings__legal" data-settings-legal data-settings-text="${localPreview?"previewInfo":"agreement"}"></button></div><div class="application-settings__legal-text" data-settings-legal-text${localPreview?' data-settings-text="previewDetails"':""} hidden></div></div></div>
     <p class="application-settings__message" data-settings-message role="status" aria-live="polite"></p></section>`;
   host.replaceChildren(root);
   const $=selector=>root.querySelector(selector),panels=[...root.querySelectorAll('[data-settings-panel]')];
@@ -484,6 +484,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     if(button.hasAttribute('data-settings-legal')) {
       const panel=$('[data-settings-legal-text]');
       if(!panel.hidden){panel.hidden=true;return;}
+      if(localPreview){panel.hidden=false;panel.scrollIntoView({block:'nearest'});return;}
       import('./user-agreement.js').then(({USER_AGREEMENT})=>{if(disposed)return;panel.textContent=USER_AGREEMENT;panel.hidden=false;panel.scrollIntoView({block:'nearest'});});
       return;
     }

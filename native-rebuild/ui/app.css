@@ -1124,7 +1124,7 @@ select {
 .lume-modal [hidden] { display: none; }
 .lume-modal__header, .lume-modal__brand { display: flex; align-items: center; gap: 10px; }
 .lume-modal__brand { min-width: 0; font-size: 14px; font-weight: 650; }
-.lume-modal__brand svg { width: 30px; height: 30px; flex-shrink: 0; }
+.lume-modal__brand img { width: 30px; height: 30px; flex-shrink: 0; }
 .lume-modal__close {
   display: grid;
   place-items: center;

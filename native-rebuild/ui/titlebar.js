@@ -1,15 +1,15 @@
 import { GEAR_ICON_PATH, MUSIC_ICON_PATH, WALLPAPER_ICON_PATH } from "./icons.js";
-import {isAccountSnapshot,safeAvatarUrl,accountErrorMessage,VIP_BADGE_URL,LUME_LOGO} from './account.js';
+import {isAccountSnapshot,safeAvatarUrl,accountErrorMessage,VIP_BADGE_URL,GLIMM_LOGO} from './account.js';
 import {syncSettingsControlBusy} from './settings-frame.js';
 import {localizeChinese} from './localization.js';
 const icon = (path) =>
   `<svg class="svg-inline--fa" viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="${path}"/></svg>`;
 const labels={
-  'zh-CN':{login:'登录',loginTitle:'登录 Lume',menu:'打开账户菜单',account:'Lume 账户菜单',user:'用户设置',logout:'退出登录',
-    restoring:'正在恢复...',reconnecting:'等待重新连接',authorizing:'登录中...',cancel:'取消登录',working:'正在处理...',fallback:'Lume 用户',
+  'zh-CN':{login:'登录',loginTitle:'登录 Glimm',menu:'打开账户菜单',account:'Glimm 账户菜单',user:'用户设置',logout:'退出登录',
+    restoring:'正在恢复...',reconnecting:'等待重新连接',authorizing:'登录中...',cancel:'取消登录',working:'正在处理...',fallback:'Glimm 用户',
     settings:'设置',music:'音乐',wallpaper:'壁纸',minimize:'最小化',maximize:'全屏',restore:'还原',close:'关闭',vip:'VIP 会员'},
-  en:{login:'Sign in',loginTitle:'Sign in to Lume',menu:'Open account menu',account:'Lume account menu',user:'User settings',logout:'Sign out',
-    restoring:'Restoring...',reconnecting:'Waiting to reconnect',authorizing:'Signing in...',cancel:'Cancel sign-in',working:'Working...',fallback:'Lume user',
+  en:{login:'Sign in',loginTitle:'Sign in to Glimm',menu:'Open account menu',account:'Glimm account menu',user:'User settings',logout:'Sign out',
+    restoring:'Restoring...',reconnecting:'Waiting to reconnect',authorizing:'Signing in...',cancel:'Cancel sign-in',working:'Working...',fallback:'Glimm user',
     settings:'Settings',music:'Music',wallpaper:'Wallpaper',minimize:'Minimize',maximize:'Fullscreen',restore:'Restore',close:'Close',vip:'VIP member'},
 };
 labels['zh-TW']=Object.fromEntries(Object.entries(labels['zh-CN']).map(([key,value])=>[
@@ -28,7 +28,7 @@ export function mountTitlebar(host, bridge, unavailable=()=>{}, callbacks={}) {
   const doc=host.ownerDocument,win=doc.defaultView;
   host.innerHTML = `<div data-lume-shared-titlebar data-visible="true"><div class="lume-titlebar__drag"></div><div class="lume-titlebar__controls">
     <div class="lume-titlebar__account"${callbacks.localPreview?" hidden":""}><button type="button" class="lume-titlebar__button lume-titlebar__login" aria-expanded="false">
-    <span class="lume-titlebar__avatar-frame"><span data-lume-account-avatar><span data-lume-avatar-fallback>${LUME_LOGO}</span>
+    <span class="lume-titlebar__avatar-frame"><span data-lume-account-avatar><span data-lume-avatar-fallback>${GLIMM_LOGO}</span>
     <img class="lume-titlebar__avatar" alt="" referrerpolicy="no-referrer" hidden></span>
     <span class="lume-titlebar__vip-badge" hidden><img src="${VIP_BADGE_URL}" alt=""></span></span><span data-lume-account-label></span></button>
     <div class="lume-titlebar__account-menu" data-lume-account-menu role="menu" hidden><div class="lume-titlebar__account-name" data-lume-account-name></div>

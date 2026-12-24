@@ -97,7 +97,7 @@ SelfCheck Runtime(const fs::path& install) {
     if (!problems.empty()) {
         check.status = CheckStatus::Problem;
         for (const auto& item : problems) check.detail += (check.detail.empty() ? "" : "；") + item;
-        check.fix = "请检查安全软件的隔离记录，从原始试用包完整重新解压 GlazeNook；问题仍在时请导出诊断报告。"
+        check.fix = "请检查安全软件的隔离记录，从原始试用包完整重新解压 Glimm；问题仍在时请导出诊断报告。"
                     "若提示缺少 ucrtbase.dll，请运行 Windows 更新。";
     } else if (checked) {
         check.status = CheckStatus::Ok;
@@ -132,7 +132,7 @@ SelfCheck Helpers(const fs::path& install) {
     if (!fs::is_regular_file(install / L"LumeIconHost.exe", error)) {
         check.status = CheckStatus::Problem;
         check.detail = "缺少 LumeIconHost.exe，图标收纳可能无法显示图标。";
-        check.fix = "请重新解压 GlazeNook，恢复缺失的图标辅助程序。";
+        check.fix = "请重新解压 Glimm，恢复缺失的图标辅助程序。";
     }
     return check;
 }
@@ -236,7 +236,7 @@ SelfCheck Taskbar(const fs::path& install, bool transparency = true) {
                 const auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
                 if (process) {
                     if (!OwnCore(entry, process) && QueryFullProcessImageNameW(process, 0, path, &size))
-                        found.insert("另一份 Lume 的任务栏核心（" + Utf8(path) + "）");
+                        found.insert("其他目录的任务栏核心（" + Utf8(path) + "）");
                     CloseHandle(process);
                 }
             }
@@ -252,7 +252,7 @@ SelfCheck Taskbar(const fs::path& install, bool transparency = true) {
         for (const auto& item : problems) check.detail += (check.detail.empty() ? "" : "；") + item;
         if (!unknownFramework.empty()) check.detail += (check.detail.empty() ? "" : "；") + unknownFramework;
         if (missingFramework || !unknownFramework.empty())
-            check.fix += "请重新启用透明任务栏，GlazeNook 会自动补齐所需框架；若仍失败，请导出诊断报告。";
+            check.fix += "请重新启用透明任务栏，Glimm 会自动补齐所需框架；若仍失败，请导出诊断报告。";
         if (!found.empty())
             check.fix += "同时只能有一个程序修改任务栏：退出上面列出的程序（或其开机启动）后，重新打开透明任务栏。";
         if (missingCore)
@@ -316,7 +316,7 @@ void ApplyTaskbarRuntimeState(SelfCheck& check, const nlohmann::json& modules) {
         if (hideApplied) check.detail += std::string("；") + hideDetail;
         check.status = CheckStatus::Problem;
         check.fix += error == "core-restart-required"
-            ? "请保存工作后重启 Windows，再启动GlazeNook；不需要反复切换透明开关。"
+            ? "请保存工作后重启 Windows，再启动 Glimm；不需要反复切换透明开关。"
             : "请导出问题反馈报告，以核对任务栏背景、运行错误和权限信息。";
     } else if (check.status == CheckStatus::Ok) {
         if (flag("applying") || (flag("enabled") && !flag("running"))) {

@@ -74,7 +74,7 @@ bool NativeHomeWindow::Create(HINSTANCE instance, ui::HomeScreenModel& model,
     windowClass.hIconSm = windowClass.hIcon;
     if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
 
-    window_ = CreateWindowExW(0, kWindowClass, L"Lume", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+    window_ = CreateWindowExW(0, kWindowClass, L"Glimm", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                               CW_USEDEFAULT, CW_USEDEFAULT, 1180, 790, nullptr, nullptr, instance_, this);
     return window_ != nullptr;
 }
@@ -227,9 +227,9 @@ void NativeHomeWindow::Draw(HWND window, HDC dc) {
     GetClientRect(window, &client);
     Fill(dc, client, kBackground);
     RECT brand{42, 18, 280, 66};
-    Text(dc, L"LUME", brand, 25, kText);
+    Text(dc, L"Glimm", brand, 25, kText);
     RECT tagline{42, 53, 300, 82};
-    Text(dc, L"桌面体验工作台", tagline, 12, kMuted);
+    Text(dc, L"桌面设置", tagline, 12, kMuted);
     RECT line{42, 78, client.right - 42, 79};
     Fill(dc, line, RGB(39, 44, 51));
 
@@ -238,11 +238,11 @@ void NativeHomeWindow::Draw(HWND window, HDC dc) {
         RECT hero{42, 116, client.right - 42, 350};
         RoundPanel(dc, hero, RGB(18, 22, 27), RGB(45, 52, 61), 20);
         RECT eyebrow{72, 154, client.right - 72, 180};
-        Text(dc, L"LUME DESKTOP", eyebrow, 12, RGB(111, 177, 237));
+        Text(dc, L"Glimm", eyebrow, 12, RGB(111, 177, 237));
         RECT title{72, 188, client.right - 72, 234};
-        Text(dc, L"桌面体验，随心定制", title, 30, kText);
+        Text(dc, L"预览桌面时钟", title, 30, kText);
         RECT subtitle{74, 240, client.right - 72, 276};
-        Text(dc, L"让时间、日历与灵感留在桌面", subtitle, 16, kMuted);
+        Text(dc, L"选择时钟样式，查看桌面显示效果", subtitle, 16, kMuted);
         RECT status{74, 303, client.right - 74, 328};
         Text(dc, state.clockEnabled ? L"时钟预览已开启" : L"时钟预览已关闭", status, 13, kMuted);
 
@@ -260,7 +260,7 @@ void NativeHomeWindow::Draw(HWND window, HDC dc) {
             Text(dc, descriptions[static_cast<std::size_t>(i)], desc, 13, kMuted);
         }
         RECT foot{42, client.bottom - 54, client.right - 42, client.bottom - 24};
-        Text(dc, L"Lume 1.1.7 · 界面预览", foot, 11, RGB(112, 120, 131));
+        Text(dc, L"Glimm 1.1.7 · 界面预览", foot, 11, RGB(112, 120, 131));
     } else if (state.page == ui::HomePage::DesktopBeauty) {
         RECT title{42, 110, client.right - 42, 152};
         Text(dc, L"桌面美化", title, 27, kText);

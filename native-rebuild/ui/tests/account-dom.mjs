@@ -1,7 +1,7 @@
 // 复用开发机已有 jsdom；不向产品包引入依赖。
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {mountAccount,LUME_LOGO} from '../account.js';
+import {mountAccount,GLIMM_LOGO} from '../account.js';
 import {mountTitlebar} from '../titlebar.js';
 const {JSDOM}=createRequire(import.meta.url)(process.argv[2]);
 const dom=new JSDOM('<header></header><main></main><button id="outside">外部</button>',{url:'https://lume.local/',pretendToBeVisual:true});
@@ -281,12 +281,12 @@ try {
   const avatarAccount=mountAccount(host,{bridge});
   const avatarTitlebar=mountTitlebar(header,bridge);
   const logoTemplate=document.createElement('template');
-  logoTemplate.innerHTML=LUME_LOGO;
+  logoTemplate.innerHTML=GLIMM_LOGO;
   try {
     const noAvatar=snapshot(1,{profile:{...profile,avatarUrl:''}});
     avatarAccount.handleMessage(noAvatar);avatarTitlebar.updateAccount(noAvatar);
     const fallback=find('[data-lume-avatar-fallback]');
-    assert.equal(fallback.innerHTML,logoTemplate.innerHTML,'顶部默认头像复用用户设置中的 Lume 图标');
+    assert.equal(fallback.innerHTML,logoTemplate.innerHTML,'顶部默认头像复用用户设置中的 Glimm 图标');
     assert.equal(fallback.innerHTML,find('[data-account-avatar-fallback]').innerHTML);
     assert.equal(fallback.hidden,false);
     avatarAccount.handleMessage(snapshot(2));avatarTitlebar.updateAccount(snapshot(2));
@@ -295,7 +295,7 @@ try {
     customAvatar.dispatchEvent(new Event('error'));
     assert.equal(customAvatar.hidden,true);
     assert.equal(customAvatar.hasAttribute('src'),false);
-    assert.equal(fallback.hidden,false,'头像解码失败后显示本地 Lume 图标');
+    assert.equal(fallback.hidden,false,'头像解码失败后显示本地 Glimm 图标');
     assert.equal(fallback.innerHTML,logoTemplate.innerHTML);
     avatarTitlebar.updateAccount(snapshot(3));
     assert.equal(customAvatar.hidden,true,'相同失败头像不能随快照反复加载');

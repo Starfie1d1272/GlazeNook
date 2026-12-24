@@ -673,7 +673,7 @@ int wmain(int argc,wchar_t** argv) {
                                 std::cout<<"mid-frame neck/shoulder="<<shape.neckRatio
                                          <<" deviation from straight sides="<<shape.curvature<<std::endl;
                                 pixelSeen=shape.neckRatio<.36 && shape.curvature>.065;
-                                HWND overlay=FindWindowW(dock_genie::OverlayClass,L"LumeDockGenie");
+                                HWND overlay=FindWindowW(dock_genie::OverlayClass,L"Glimm Dock");
                                 testedHit=overlay && WindowFromPhysicalPoint(shape.interior)!=overlay;
                             }
                         }

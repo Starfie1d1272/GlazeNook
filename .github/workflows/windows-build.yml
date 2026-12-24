@@ -63,14 +63,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Archive extraction failed: $Uri" }
           }
 
-          $cmake = Join-Path $env:RUNNER_TEMP 'glazenook-cmake'
+          $cmake = Join-Path $env:RUNNER_TEMP 'glimm-cmake'
           Install-ToolArchive 'https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-windows-x86_64.zip' `
             '146cb18047db605762c0ac1297fc52236d6d03ac0b866a40bbd680534d96d01d' $cmake
-          $ninja = Join-Path $env:RUNNER_TEMP 'glazenook-ninja'
+          $ninja = Join-Path $env:RUNNER_TEMP 'glimm-ninja'
           Install-ToolArchive 'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip' `
             '07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65' $ninja
-          "GLAZENOOK_CMAKE=$cmake\cmake-4.5.2-windows-x86_64\bin\cmake.exe" >> $env:GITHUB_ENV
-          "GLAZENOOK_NINJA=$ninja\ninja.exe" >> $env:GITHUB_ENV
+          "GLIMM_CMAKE=$cmake\cmake-4.5.2-windows-x86_64\bin\cmake.exe" >> $env:GITHUB_ENV
+          "GLIMM_NINJA=$ninja\ninja.exe" >> $env:GITHUB_ENV
       - name: Build the desktop entry points
         shell: pwsh
         env:
@@ -79,18 +79,18 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (!$vs) { throw 'Visual Studio 2022 x64 tools not found' }
-          $env:GLAZENOOK_VCVARS = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
-          $build = Join-Path $env:RUNNER_TEMP 'build-glazenook.cmd'
+          $env:GLIMM_VCVARS = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          $build = Join-Path $env:RUNNER_TEMP 'build-glimm.cmd'
           @'
           @echo off
           chcp 65001 >nul
-          call "%GLAZENOOK_VCVARS%" 10.0.26100.0 || exit /b 1
-          "%GLAZENOOK_CMAKE%" --preset windows-release "-DCMAKE_MAKE_PROGRAM:FILEPATH=%GLAZENOOK_NINJA%" || exit /b 1
-          "%GLAZENOOK_CMAKE%" --build --preset windows-release --target LumeShell LumeLauncher || exit /b 1
+          call "%GLIMM_VCVARS%" 10.0.26100.0 || exit /b 1
+          "%GLIMM_CMAKE%" --preset windows-release "-DCMAKE_MAKE_PROGRAM:FILEPATH=%GLIMM_NINJA%" || exit /b 1
+          "%GLIMM_CMAKE%" --build --preset windows-release --target LumeShell LumeLauncher || exit /b 1
           '@ | Set-Content $build -Encoding ascii
           if ($env:RUN_PREVIEW_FIXTURES -eq 'true') {
             @'
-          "%GLAZENOOK_CMAKE%" --build --preset windows-release --target lume-organizer-icon-host-test lume-window-layer-policy-test || exit /b 1
+          "%GLIMM_CMAKE%" --build --preset windows-release --target lume-organizer-icon-host-test lume-window-layer-policy-test || exit /b 1
           '@ | Add-Content $build -Encoding ascii
           }
           & $build
@@ -99,21 +99,41 @@ jobs:
         if: steps.fixtures.outputs.selected == 'true'
         shell: pwsh
         run: |
-          $ctest = Join-Path (Split-Path $env:GLAZENOOK_CMAKE) 'ctest.exe'
+          $ctest = Join-Path (Split-Path $env:GLIMM_CMAKE) 'ctest.exe'
           & $ctest --test-dir ../build-artifacts/native-rebuild/release --output-on-failure --no-tests=error -R '^lume-(organizer-icon-host|window-layer-policy)-test$'
           exit $LASTEXITCODE
       - name: Stage Windows preview
         shell: pwsh
         run: |
-          .\packaging\stage-preview.ps1 -OutputDirectory "${{ runner.temp }}\glazenook-preview" -Archive:($env:GITHUB_REF -eq 'refs/heads/main')
+          .\packaging\stage-preview.ps1 -OutputDirectory "${{ runner.temp }}\glimm-preview" -Archive:($env:GITHUB_REF -eq 'refs/heads/main')
+      - name: Verify Glimm entry point with a previous instance present
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'glimm-preview\Glimm\Glimm.exe'
+          if ((Get-Item -LiteralPath $exe).VersionInfo.ProductName -cne 'Glimm') {
+            throw 'Unexpected preview product name'
+          }
+          # Keep the previous desktop singleton alive. A second launch must
+          # exit without initializing a new desktop session or taskbar core.
+          $instance = [Threading.Mutex]::new($false, 'Local\GlazeNook.Shell.v1')
+          try {
+            $app = Start-Process -FilePath $exe -PassThru
+            if (!$app.WaitForExit(15000)) {
+              $app.Kill()
+              throw 'Glimm did not respect the previous instance'
+            }
+            if ($app.ExitCode -ne 0) { throw "Glimm failed to launch: $($app.ExitCode)" }
+          } finally {
+            $instance.Dispose()
+          }
       - name: Upload Windows preview
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: GlazeNook-Windows-x64-${{ github.sha }}
+          name: Glimm-Windows-x64-${{ github.sha }}
           path: |
-            ${{ runner.temp }}/glazenook-preview/*.zip
-            ${{ runner.temp }}/glazenook-preview/SHA256SUMS.txt
+            ${{ runner.temp }}/glimm-preview/*.zip
+            ${{ runner.temp }}/glimm-preview/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
           compression-level: 0

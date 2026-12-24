@@ -49,3 +49,42 @@ test('真实浏览器验证标题栏鼠标退出、头像回退及五种尺寸�
   ],{encoding:'utf8',timeout:120000});
   assert.equal(result.status,0,result.stdout+result.stderr);
 });
+
+test('便携预览版从主窗口打开关于和问题反馈', {
+  skip:process.env.LUME_UI_BROWSER_TESTS!=='1',timeout:30000,
+},async()=>{
+  const {createBrowserHarness}=await import('./component-settings-browser.mjs');
+  const harness=await createBrowserHarness(fileURLToPath(new URL('../../../build-artifacts/native-rebuild/browser/brand/',import.meta.url)));
+  try {
+    const page=await harness.browser.newPage({viewport:{width:800,height:600},reducedMotion:'reduce'});
+    page.setDefaultTimeout(5000);
+    await page.addInitScript(()=>{
+      const listeners=new Set();
+      window.commands=[];
+      window.chrome={webview:{
+        addEventListener(type,listener){if(type==='message')listeners.add(listener);},
+        removeEventListener(type,listener){listeners.delete(listener);},
+        postMessage(command){
+          commands.push(command);
+          if(command==='v1|ready')queueMicrotask(()=>listeners.forEach(listener=>
+            listener({data:{version:1,type:'navigate',page:'applicationSettings',section:'about'}})));
+        },
+      }};
+    });
+    await page.goto(harness.origin);
+    assert.equal(await page.title(),'Glimm');
+    const about=page.locator('[data-settings-panel="about"]');
+    await about.waitFor();
+    assert.equal(await about.locator('.application-settings__brand-name').textContent(),'Glimm');
+    const logo=about.locator('.application-settings__logo img');
+    assert.equal(await logo.getAttribute('src'),'assets/glimm.svg');
+    await logo.evaluate(img=>img.decode());
+    await about.locator('[data-settings-legal]').click();
+    assert.match(await about.innerText(),/AGPL-3\.0/);
+    await page.locator('button[data-settings-section="support"]').click();
+    const link=page.locator('[data-support-action="open-help"]');
+    assert.equal(await link.getAttribute('href'),'https://github.com/Starfie1d1272/Glimm/issues');
+    await link.click();
+    assert.ok(await page.evaluate(()=>commands.some(c=>c.scope==='diagnostic-report'&&c.action==='open-help')));
+  } finally {await harness.close();}
+});

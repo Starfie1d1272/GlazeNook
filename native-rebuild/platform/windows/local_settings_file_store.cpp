@@ -105,7 +105,7 @@ std::filesystem::path LegacyDataRoot() {
     wchar_t value[32768]{};
     const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", value, static_cast<DWORD>(std::size(value)));
     if (!length || length >= std::size(value)) return {};
-    return std::filesystem::path(value) / product::Name;
+    return std::filesystem::path(value) / product::StableName;
 }
 fs::path InitialRoot(const fs::path& program, const fs::path& configured, bool startup) {
     const auto legacy = LegacyDataRoot();

@@ -5,8 +5,8 @@ param(
     [string]$TargetDirectory
 )
 $ErrorActionPreference = 'Stop'
-if (Get-Process -Name Lume,LumeShell,GlazeNook -ErrorAction SilentlyContinue) {
-    throw 'Exit Lume and GlazeNook from the tray before importing.'
+if (Get-Process -Name Lume,LumeShell,GlazeNook,Glimm -ErrorAction SilentlyContinue) {
+    throw 'Exit Lume and all Glimm previews from the tray before importing.'
 }
 if (!$TargetDirectory) {
     $TargetDirectory = (Get-ItemProperty -LiteralPath 'HKCU:\Software\GlazeNook' -Name DataDirectory -ErrorAction SilentlyContinue).DataDirectory
@@ -25,11 +25,11 @@ $target = SafeDirectory $TargetDirectory
 if ($source -ieq $target -or $source.StartsWith("$target\",[StringComparison]::OrdinalIgnoreCase) -or $target.StartsWith("$source\",[StringComparison]::OrdinalIgnoreCase)) {
     throw 'Source and target must be separate directories.'
 }
-# This is a migration into a GlazeNook profile, not a general-purpose file copy.
+# This is a migration into a Glimm profile, not a general-purpose file copy.
 $registered = (Get-ItemProperty -LiteralPath 'HKCU:\Software\GlazeNook' -Name DataDirectory -ErrorAction SilentlyContinue).DataDirectory
 $fallback = Join-Path $env:LOCALAPPDATA 'GlazeNook'
 if (($registered -and $target -ine $registered.TrimEnd('\')) -or (!$registered -and $target -ine $fallback)) {
-    throw 'Start and exit GlazeNook once. Use its recorded data directory.'
+    throw 'Start and exit Glimm once. Use its recorded data directory.'
 }
 function ReadObject([string]$Name) {
     $path = Join-Path $source $Name
@@ -45,7 +45,7 @@ function TestCleanPath([string]$Path) {
     $full = [IO.Path]::GetFullPath($Path)
     $legacy = Join-Path $env:LOCALAPPDATA 'Lume'
     if ($full.StartsWith("$source\",[StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith("$legacy\",[StringComparison]::OrdinalIgnoreCase) -or
-        $full -match '(?i)\\(LumeShell|LumeLauncher|Lume)\.exe$') { throw "Old application path: $Path" }
+        $full -match '(?i)\\(LumeShell|LumeLauncher|Lume|GlazeNook|Glimm)\.exe$') { throw "Old application path: $Path" }
     if (!(Test-Path -LiteralPath $full)) { throw "Missing shortcut target: $Path" }
 }
 $files = @('ui-preferences','calendar-preferences','performance-preferences','weather-preferences','weather-display','music-widget',

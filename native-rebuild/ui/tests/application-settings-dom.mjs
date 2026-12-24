@@ -134,10 +134,10 @@ try {
   controller.show('support');
   assert.equal(find('[data-settings-heading]').textContent,'问题反馈');
   assert.equal(find('[data-settings-panel="support"]').hidden,false,'正式反馈页面允许通过导航打开');
-  assert.equal(find('[data-settings-text="supportHelp"]').textContent,'解决方式请查看');
+  assert.equal(find('[data-settings-text="supportHelp"]').textContent,'查看或提交问题');
   const supportDocument=find('a[data-support-action="open-help"]');
-  assert.equal(supportDocument.textContent,'官方bug解决文档');
-  assert.equal(supportDocument.href,'https://www.lumedesktop.com/bugs.html');
+  assert.equal(supportDocument.textContent,'Glimm Issues');
+  assert.equal(supportDocument.href,'https://github.com/Starfie1d1272/Glimm/issues');
   supportDocument.click();
   assert.deepEqual(commands.at(-1),['diagnostic-report','open-help','']);
   controller.show('general');

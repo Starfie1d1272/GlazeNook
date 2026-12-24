@@ -569,7 +569,7 @@ LRESULT CALLBACK InspectNativeMenu(HWND hwnd, UINT message, WPARAM w, LPARAM l) 
         wchar_t label[40]{};
         GetMenuStringW(menu, 0, label, ARRAYSIZE(label), MF_BYPOSITION);
         ++nativeMenu->opened;
-        nativeMenu->wrapped = GetMenuItemCount(menu) == 1 && wcscmp(label, L"LumeDesktop") == 0 &&
+        nativeMenu->wrapped = GetMenuItemCount(menu) == 1 && wcscmp(label, L"Glimm") == 0 &&
                               submenu && GetMenuItemCount(submenu) > 0;
     }
     return CallWindowProcW(nativeMenu->previous, hwnd, message, w, l);
@@ -637,7 +637,7 @@ void ShellMenuScenario() {
         SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(inspection.previous));
         nativeMenu = nullptr;
         Check(inspection.opened == (fallback ? 1u : 0u) && (!fallback || inspection.wrapped),
-              "when needed, the fallback opens just one LumeDesktop submenu");
+              "when needed, the fallback opens just one Glimm submenu");
         return expected;
     };
     const auto folder = DockWindow::Slot(items, 1);

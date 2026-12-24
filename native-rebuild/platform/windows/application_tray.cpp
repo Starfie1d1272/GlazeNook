@@ -32,7 +32,7 @@ bool ApplicationTray::ShowDiagnosticNotice(bool english) {
     NOTIFYICONDATAW notice{};
     notice.cbSize=sizeof(notice);notice.hWnd=window_;notice.uID=1;
     notice.uFlags=NIF_INFO;notice.dwInfoFlags=NIIF_WARNING;
-    lstrcpynW(notice.szInfoTitle,english?L"GlazeNook diagnostics":L"GlazeNook 诊断提醒",
+    lstrcpynW(notice.szInfoTitle,english?L"Glimm diagnostics":L"Glimm 诊断提醒",
         static_cast<int>(sizeof(notice.szInfoTitle)/sizeof(wchar_t)));
     lstrcpynW(notice.szInfo,english
         ?L"A desktop effect may not be working. Open Diagnostics & maintenance for details."
@@ -56,7 +56,7 @@ bool ApplicationTray::Create(HINSTANCE instance, std::function<void(TrayAction)>
     heartbeat_ = std::move(heartbeat);
     WNDCLASSW wc{}; wc.hInstance=instance; wc.lpfnWndProc=WindowProc; wc.lpszClassName=kTrayClass;
     if (!RegisterClassW(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS) return false;
-    window_=CreateWindowExW(WS_EX_TOOLWINDOW,kTrayClass,L"GlazeNook background",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,this);
+    window_=CreateWindowExW(WS_EX_TOOLWINDOW,kTrayClass,L"Glimm background",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,this);
     if (!window_) return false;
     if(heartbeat_)SetTimer(window_,kHeartbeatTimer,5000,nullptr);
     return AddIcon();
@@ -99,7 +99,7 @@ LRESULT CALLBACK ApplicationTray::WindowProc(HWND hwnd,UINT message,WPARAM wpara
         else if(lparam == WM_RBUTTONUP || lparam == WM_CONTEXTMENU) {
             POINT point{}; GetCursorPos(&point); SetForegroundWindow(hwnd);
             const UINT result=LumeWidgetMenu::ShowItems(hwnd,point,
-                {{L"打开 GlazeNook",1},{L"导出诊断报告",3},{L"",0},{L"退出 GlazeNook",2}},true,LumeWidgetMenu::Scope::Application);
+                {{L"打开 Glimm",1},{L"导出诊断报告",3},{L"",0},{L"退出 Glimm",2}},true,LumeWidgetMenu::Scope::Application);
             PostMessageW(hwnd,WM_NULL,0,0);
             if (self->handler_) {
                 if (const auto action = MapTrayCommand(result)) self->handler_(*action);

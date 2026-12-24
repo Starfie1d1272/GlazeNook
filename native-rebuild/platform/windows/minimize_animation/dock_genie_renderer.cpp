@@ -206,7 +206,7 @@ struct Renderer::Impl {
         auto a=std::make_unique<Playback>();
         a->source=source; a->motion=packet.motion; a->duration=Read(state->durationMs);
         a->ghost=CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|
-            WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_TRANSPARENT,OverlayClass,L"LumeDockGenie",WS_POPUP,canvas.left,canvas.top,
+            WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_TRANSPARENT,OverlayClass,L"Glimm Dock",WS_POPUP,canvas.left,canvas.top,
             width,height,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
         if (!a->ghost || !SetLayeredWindowAttributes(a->ghost,0,255,LWA_ALPHA)) return nullptr;
         auto relative=[&](RECT rect,float (&values)[4]) {

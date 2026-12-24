@@ -194,7 +194,7 @@
   display: grid;
   place-items: center;
 }
-[data-lume-shared-titlebar] [data-lume-avatar-fallback] svg {
+[data-lume-shared-titlebar] [data-lume-avatar-fallback] img {
   width: 100%;
   height: 100%;
 }

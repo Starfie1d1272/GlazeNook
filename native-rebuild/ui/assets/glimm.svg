@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Glimm</title>
+  <defs>
+    <linearGradient id="night" x2=".65" y2="1">
+      <stop stop-color="#344976"/>
+      <stop offset=".58" stop-color="#152243"/>
+      <stop offset="1" stop-color="#10152e"/>
+    </linearGradient>
+    <linearGradient id="arc" x2=".8" y2="1">
+      <stop stop-color="#f8ffff"/>
+      <stop offset=".52" stop-color="#96f7ee"/>
+      <stop offset="1" stop-color="#76acff"/>
+    </linearGradient>
+  </defs>
+  <rect x="5" y="5" width="246" height="246" rx="65" fill="url(#night)" stroke="#879cbe" stroke-opacity=".6" stroke-width="3"/>
+  <g id="mark">
+    <path d="M130 60a70 70 0 1 0 67 83h-54" fill="none" stroke="url(#arc)" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+    <path fill="#fff6c8" d="M188 37c6 28 10 32 38 38-28 6-32 10-38 38-6-28-10-32-38-38 28-6 32-10 38-38Z"/>
+  </g>
+</svg>

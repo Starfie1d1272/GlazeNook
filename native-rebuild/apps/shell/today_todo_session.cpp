@@ -29,7 +29,7 @@ struct TodayTodoSession::Impl {
         todos(std::move(todos)),openTodoEditor(std::move(openTodoEditor)),
         slot(slot),
         store(files?*files:localFiles,Limits),loaded(store.Load(this->path)),prefs(loaded.value),
-        window(instance,L"Lume 今日待办",Limits,lume::platform::windows::WithGlassScope(WidgetWindowPorts{
+        window(instance,L"Glimm 今日待办",Limits,lume::platform::windows::WithGlassScope(WidgetWindowPorts{
             [this](WidgetCanvas& c,float w,float h){view.Draw(c,w,h);},
             [this](WidgetAction a,const auto& bounds){Native(a,bounds);},
             {},
