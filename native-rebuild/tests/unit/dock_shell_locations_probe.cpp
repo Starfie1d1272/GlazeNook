@@ -30,7 +30,9 @@ bool CheckSettingsMinimizeRestore(const std::string& path) {
         std::none_of(minimized.begin(), minimized.end(), [&](const auto& item) {
             return item.handle == window.handle && item.minimized;
         })) return false;
-    if (!dock_sources::ActivateProgram(path)) return false;
+    if (dock_sources::ActivateProgram(path) == dock_sources::ActivationResult::NotFound) return false;
+    const auto deadline = GetTickCount64() + 1500;
+    while (GetTickCount64() < deadline && IsIconic(handle)) Sleep(20);
     const auto restored = dock_sources::ProgramWindowsFor(path);
     return std::any_of(restored.begin(), restored.end(), [&](const auto& item) {
         return item.handle == window.handle && !item.minimized;

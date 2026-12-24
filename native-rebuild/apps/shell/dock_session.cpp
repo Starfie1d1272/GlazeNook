@@ -1528,7 +1528,8 @@ struct DockSession::Impl {
             const auto target = !item.runningProgram.empty() ? item.runningProgram :
                 !item.target.empty() ? item.target : item.path;
             ActiveDock().RecordAppClick(index, target);
-            if (!dock_sources::ActivateProgram(target, AnimationEnabled(), item.appId)) {
+            if (dock_sources::ActivateProgram(target, AnimationEnabled(), item.appId) ==
+                dock_sources::ActivationResult::NotFound) {
                 // Do not launch a second copy while the legacy pin is being
                 // resolved against the registered default shortcut.
                 if (item.appId.empty() && pendingRunningPaths.count(pathKey(item.path))) {
