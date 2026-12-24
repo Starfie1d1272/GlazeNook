@@ -792,15 +792,20 @@ struct DesktopApplication::State {
     // The session number of another program's music in a music widget; Lume's
     // own sessions count up from one.
     static constexpr std::uint64_t kExternalMusicSession=0xFFFFFFFFFFFFFF00ull;
-    bool MusicWidgetOnDesktop()const{
-        if(musicDesktop.Enabled())return true;
-        for(const auto& extra:musicDesktopExtras)if(extra&&extra->Enabled())return true;
+    bool CanRefreshMusicWidget(const MusicDesktopSession& widget) const {
+        // A foreground game may only cover the widgets on its own display.
+        return !appliedGameIdle || widget.ContentVisible();
+    }
+    bool HasMusicWidgetForExternalPlayback() const {
+        if (musicDesktop.Enabled() && CanRefreshMusicWidget(musicDesktop)) return true;
+        for (const auto& extra : musicDesktopExtras)
+            if (extra && extra->Enabled() && CanRefreshMusicWidget(*extra)) return true;
         return false;
     }
     // What another player is playing, as the music widget's snapshot; nothing
     // while Lume has a track of its own or no other player is active.
     std::optional<music::MusicSnapshot> ExternalMusic(const music::MusicSnapshot& own){
-        if(own.current||options.verification||!MusicWidgetOnDesktop())return std::nullopt;
+        if(own.current||options.verification||!HasMusicWidgetForExternalPlayback())return std::nullopt;
         const auto media=systemMedia.Snapshot();
         if(!media||!media->available||media->app.empty()||media->id.empty()||media->id.size()>128)return std::nullopt;
         music::Track track;
@@ -815,17 +820,17 @@ struct DesktopApplication::State {
     void FeedMusicWidgets(const music::MusicSnapshot& own){
         const auto other=ExternalMusic(own);
         const auto& shown=other?*other:own;
-        musicDesktop.Update(shown,other.has_value());
-        for(auto& extra:musicDesktopExtras)if(extra&&extra->Enabled())extra->Update(shown,other.has_value());
+        if (CanRefreshMusicWidget(musicDesktop)) musicDesktop.Update(shown,other.has_value());
+        for (auto& extra : musicDesktopExtras)
+            if (extra && extra->Enabled() && CanRefreshMusicWidget(*extra)) extra->Update(shown,other.has_value());
     }
     // Once a second: another player's track, position and state are only
     // learnt by asking. Lume's own playback arrives through DrainPendingWork.
     inline static State* externalMusicOwner=nullptr;
     static void CALLBACK ExternalMusicTick(HWND,UINT,UINT_PTR,DWORD){
         auto* self=externalMusicOwner;
-        if(!self||self->exiting||self->appliedGameIdle||!self->MusicWidgetOnDesktop())return;
-        const auto own=self->BuiltInMusicEnabled()?self->music.Snapshot():music::MusicSnapshot{};
-        if(!own.current)self->FeedMusicWidgets(own);
+        if(!self||self->exiting||!self->HasMusicWidgetForExternalPlayback())return;
+        self->FeedMusicWidgets({});
     }
     void MusicDesktopCommand(const ui::MusicPageCommand& command){
         if(command.session==kExternalMusicSession){
@@ -1293,7 +1298,7 @@ struct DesktopApplication::State {
         DrainMaterialCapturePermission();
         DrainReport();
         if(!BuiltInMusicEnabled()) {
-            if(!appliedGameIdle)FeedMusicWidgets({});
+            FeedMusicWidgets({});
             return;
         }
         while(!musicCommands.empty()) {
@@ -1307,10 +1312,9 @@ struct DesktopApplication::State {
         if(const auto state=musicOnline.DrainNotification())Post(*state);
         musicLibraryCoordinator.Process(musicLibrary.Drain());
         const auto snapshot=music.Snapshot();
-        if(!appliedGameIdle) {
-            FeedMusicWidgets(snapshot);
+        FeedMusicWidgets(snapshot);
+        if(!appliedGameIdle)
             dynamicIsland.Update(islandMediaAdapter.Project(snapshot,dynamicIsland.Snapshot().enabled));
-        }
         musicLibraryCoordinator.SaveQueue(snapshot);
         for(const auto& state:musicBackground.Drain())Post(state);
     }

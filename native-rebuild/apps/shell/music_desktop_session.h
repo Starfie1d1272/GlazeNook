@@ -64,6 +64,7 @@ public:
     // Whether the saved preferences have the widget on the desktop.
     bool Enabled() const;
     bool Running() const;
+    bool ContentVisible() const;
     void Shutdown();
 
 private:

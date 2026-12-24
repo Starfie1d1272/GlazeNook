@@ -1046,6 +1046,7 @@ void MusicDesktopControls::SetGlassScope(std::uint32_t scope) { impl_->window->S
 bool MusicDesktopControls::Show() { return impl_->Show(); }
 void MusicDesktopControls::Hide() { impl_->Hide(); }
 bool MusicDesktopControls::Visible() const { return impl_->window->Handle() != nullptr; }
+bool MusicDesktopControls::ContentVisible() const { return impl_->window->ContentVisible(); }
 HWND MusicDesktopControls::Handle() const { return impl_->window->Handle(); }
 widget::Preferences MusicDesktopControls::Bounds() const {
     return Handle() ? impl_->window->Bounds() : impl_->prefs;
