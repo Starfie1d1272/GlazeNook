@@ -967,8 +967,16 @@ int ReturnOrganizerDrop(){
             const auto created=SHCreateShellItemArrayFromIDLists(1,const_cast<PCIDLIST_ABSOLUTE_ARRAY>(&pidl),&array);CoTaskMemFree(pidl);
             Expect(SUCCEEDED(created)&&SUCCEEDED(array->BindToHandler(nullptr,BHID_DataObject,IID_PPV_ARGS(&data))),"construct real shell drop payload");
             POINT point{30,150};Expect(ClientToScreen(destination,&point)!=FALSE,"resolve drop body coordinates");
-            DWORD effect=DROPEFFECT_LINK;files.fail=route==Route::Rejected;
+            DWORD effect=DROPEFFECT_LINK;
+            const auto entered=target->DragEnter(data.Get(),0,{point.x,point.y},&effect);
+            if(FAILED(entered)||effect!=DROPEFFECT_LINK)
+                std::cerr<<"route "<<static_cast<int>(route)<<" Shell payload rejected on DragEnter; effect "<<effect<<'\n';
+            Expect(SUCCEEDED(entered)&&effect==DROPEFFECT_LINK,"actual organizer validates exported Shell data");
+            files.fail=route==Route::Rejected;
+            effect=DROPEFFECT_LINK;
             Expect(SUCCEEDED(target->Drop(data.Get(),0,{point.x,point.y},&effect)),"actual organizer drop returns");files.fail=false;
+            if((effect!=DROPEFFECT_NONE)!=(route!=Route::Rejected))
+                std::cerr<<"route "<<static_cast<int>(route)<<" drop effect "<<effect<<" state "<<OrganizerUtf8(active->State())<<'\n';
             Expect((effect!=DROPEFFECT_NONE)==(route!=Route::Rejected),"drop reports acceptance or save rejection");
             return effect!=DROPEFFECT_NONE;
         });
