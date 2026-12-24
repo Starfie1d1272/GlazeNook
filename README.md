@@ -17,7 +17,7 @@ Glimm 是一款面向 Windows 11 的开源桌面工具。它基于 [Lume Desktop
 
 试用包需要 Microsoft Edge WebView2 Runtime。玻璃材质需要 Windows 11 25H2 或更高版本。构建产物保留 7 天，过期后可按[构建说明](BUILDING.md)自行编译。
 
-**从 GlazeNook 升级**时保留原数据目录，Glimm 会沿用已有设置。把快捷方式改指向新的 `Glimm.exe`。从 Lume 迁移时可以[按需导入设置](BUILDING.md#从-lume-导入已有设置可选)。
+从 Lume 迁移时，可以[导入已有设置](BUILDING.md#从-lume-导入已有设置可选)。
 
 [反馈问题](https://github.com/Starfie1d1272/Glimm/issues/new)时，请附上 Windows 版本、构建提交号和复现步骤。如果问题与显示位置有关，也请写明屏幕数量和缩放比例。
 
