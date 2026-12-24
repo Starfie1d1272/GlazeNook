@@ -1,6 +1,6 @@
 # Glimm
 
-![Glimm 在浅色和深色桌面上的图标，从 184 到 16 像素](showcase/glimm.png)
+<img src="native-rebuild/ui/assets/glimm.svg" alt="Glimm 图标" width="96" height="96">
 
 Glimm 是一款面向 Windows 11 的开源桌面工具。它基于 [Lume Desktop](https://github.com/HloongDev/Lumedesktop) 精简，独立维护，优先使用本地文件和设置。
 
