@@ -6,6 +6,7 @@
 #include "annular_region.h"
 #include "capture_compatibility.h"
 #include "capture_access.h"
+#include "capture_recovery.h"
 #include "capture_retirement.h"
 #include "presentation_recovery.h"
 #include <windows.h>
@@ -246,12 +247,16 @@ HWND SurfaceInsertAfter(HWND owner, HWND surface) {
   return owner;
 }
 
+void ResetCaptureRecovery();
+
 LRESULT CALLBACK SurfaceWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
   if (message == WM_NCCREATE) {
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams));
   }
-  if (message==WM_DISPLAYCHANGE || message==WM_SETTINGCHANGE || message==WM_DPICHANGED ||
-      (message==WM_POWERBROADCAST && (wParam==PBT_APMRESUMEAUTOMATIC || wParam==PBT_APMRESUMESUSPEND))) {
+  const bool resumed = message == WM_POWERBROADCAST &&
+      (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND);
+  if (message == WM_DISPLAYCHANGE || resumed) ResetCaptureRecovery();
+  if (message == WM_DISPLAYCHANGE || message == WM_SETTINGCHANGE || message == WM_DPICHANGED || resumed) {
     auto* glass=reinterpret_cast<GlassInstance*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
     if(glass){++glass->displayGeneration;++glass->revision;glass->wake->Notify();}
   }
@@ -329,6 +334,8 @@ void SignalInitialization(GlassInstance* glass, bool succeeded) {
 
 #include "glass-capture.h"
 #include "glass-scene.h"
+
+void ResetCaptureRecovery() { g_glassCaptureRegistry.ResetRecovery(); }
 
 lume_glass::CaptureRetirementQueue& WorkerRetirement() {
   static auto* queue=new lume_glass::CaptureRetirementQueue(&GlassCaptureRegistry::PinLifetime,nullptr);
@@ -762,18 +769,6 @@ bool InitializeAndRun(GlassInstance* glass) {
     }, [] { return static_cast<HRESULT>(winrt::to_hresult()); });
   } catch (const lume_glass::CaptureCompatibilityFailure& error) {
     LogNative("CaptureBorderControlUnavailable", error.error);
-    throw;
-  }
-  // Probe capture before acquiring the GPU resources for the glass scene.
-  try {
-    if (!winrt::Windows::Graphics::Capture::GraphicsCaptureSession::IsSupported()) {
-      LogNative("SceneInitialize", E_FAIL);
-      SignalInitialization(glass, false);
-      return false;
-    }
-  } catch (const winrt::hresult_error& error) {
-    lume_glass::StopOnPersistentCaptureFailure(error.code());
-    LogNative("SceneInit", error.code());
     throw;
   }
   const int surfaceLeft = GetSystemMetrics(SM_XVIRTUALSCREEN);
