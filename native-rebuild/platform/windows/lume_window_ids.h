@@ -38,6 +38,8 @@ inline constexpr wchar_t DockVerticalStageProp[] = L"LumeDockVerticalStage";
 // Runtime-only display policy; never changes the persisted enabled preference.
 inline constexpr wchar_t LayerSuppressedProp[] = L"LumeLayerSuppressed";
 inline constexpr wchar_t LayerRoleProp[] = L"LumeLayerRole";
+// Logical Dock owner of an out-of-process native shell menu.
+inline constexpr wchar_t DockShellMenuOwnerProp[] = L"GlimmDockShellMenuOwner";
 // Fully covered desktop content; independent of layer suppression/visibility.
 inline constexpr wchar_t ContentOccludedProp[] = L"LumeContentOccluded";
 

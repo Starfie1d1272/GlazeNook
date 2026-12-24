@@ -368,9 +368,7 @@ struct DockWindow::Impl {
         icons = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, IconClass, L"Glimm Dock", WS_POPUP,
                                 0, 0, 1, 1, nullptr, nullptr, instance, this);
         if (!bar || !icons) { Stop(); return false; }
-        if(!window_layer::Register(icons,window_layer::Kind::Desktop)||
-           !window_layer::Register(bar,window_layer::Kind::Desktop,icons)){Stop();return false;}
-        desktopLayer.Start(icons, bar);
+        if (!desktopLayer.Start(icons, bar)) { Stop(); return false; }
         iconCanvas = std::make_unique<WidgetCanvas>();
         barCanvas = std::make_unique<WidgetCanvas>();
         // The organizer also hands files to windows marked as drop receivers.
@@ -615,9 +613,8 @@ struct DockWindow::Impl {
             hovering = false;
             hover = None;
             HidePreview();
-            material.Detach();
-            lastMaterial = {};
-        } else if (Paint()) desktopLayer.Place();  // The new glass surface joins the pair.
+            ResetMaterial();
+        } else Paint();
     }
     bool Show(std::vector<dock::Item> next, const DockAppearance& nextLook) {
         if (!Create()) return false;
@@ -1059,11 +1056,10 @@ struct DockWindow::Impl {
     void BindHoverSurface() {
         window_layer::Refresh();
         window_layer::BindDockPreview(preview);
-        window_layer::SetFullscreenBypass(preview, desktopLayer.FullscreenBypass());
     }
     bool ShowHoverSurface() {
-        return SetWindowPos(preview, HWND_TOPMOST, 0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW) && IsWindowVisible(preview);
+        return SetWindowPos(preview, nullptr, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER | SWP_SHOWWINDOW) && IsWindowVisible(preview);
     }
     void PaintPreview(bool opening = false) {
         if (previewIndex >= items.size() || previewWindows.empty()) { HidePreview(); return; }
@@ -1319,10 +1315,13 @@ struct DockWindow::Impl {
     bool EnsureGhost() {
         if (ghost) return true;
         if (!Register(GhostClass)) return false;
-        ghost = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOPMOST,
-                                GhostClass, L"Glimm Dock", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, instance, this);
+        ghost = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                                GhostClass, L"Glimm Dock", WS_POPUP, 0, 0, 1, 1, icons, nullptr, instance, this);
         if (!ghost) return false;
-        window_layer::Register(ghost,window_layer::Kind::Popup,icons);
+        if (!window_layer::Register(ghost, window_layer::Kind::Popup, icons)) {
+            DestroyWindow(std::exchange(ghost, nullptr));
+            return false;
+        }
         ghostCanvas = std::make_unique<WidgetCanvas>();
         return true;
     }
@@ -1816,8 +1815,7 @@ struct DockWindow::Impl {
             return DefWindowProcW(hwnd, message, w, l);
         }
         if (hwnd != self->icons) return DefWindowProcW(hwnd, message, w, l);
-        if (message == DockDesktopLayer::Message || (message == WM_TIMER && w == DockDesktopLayer::FallbackTimer)) {
-            self->desktopLayer.Consumed();
+        if (message == DockDesktopLayer::Message) {
             if (self->visible) self->RestackVisible();
             return 0;
         }
@@ -1843,6 +1841,7 @@ struct DockWindow::Impl {
             }
             break;
         case WM_CANCELMODE:
+            EndMenu();
             if(self->dragged!=None)self->EndDrag(false);
             self->HidePreview();self->HideGhost();self->hovering=false;self->hover=None;
             self->dropCollection.clear();self->gapSlot=None;self->RecycleHover({});
@@ -1995,7 +1994,6 @@ void DockWindow::Stop() { impl_->Stop(); }
 bool DockWindow::Paint() { return impl_->Paint(); }
 bool DockWindow::SummonTemporarily(bool allowFullscreen) {
     if (!impl_->visible || !impl_->icons || !impl_->bar) return false;
-    if (!impl_->desktopLayer.Summoned()) impl_->ResetMaterial();
     if (!impl_->desktopLayer.Summon(allowFullscreen)) {
         impl_->Paint();
         return false;
@@ -2013,12 +2011,10 @@ const WidgetBitmap& DockWindow::PreviewBitmap() const { return impl_->previewBit
 const WidgetBitmap& DockWindow::IconLayerBitmap() const { return impl_->iconBitmap; }
 void DockWindow::RestoreDesktopLayer() {
     const bool wasSummoned = impl_->desktopLayer.Summoned();
-    if (wasSummoned) {
-        impl_->ResetMaterial();
-        impl_->HidePreview();
-    }
+    if (wasSummoned) impl_->HidePreview();
     impl_->desktopLayer.Restore();
-    if (wasSummoned) impl_->Paint();
+    if (impl_->desktopLayer.Covered()) impl_->ResetMaterial();
+    else if (wasSummoned) impl_->Paint();
 }
 void DockWindow::RequestPaint() {
     impl_->RequestPaint();
@@ -2028,7 +2024,7 @@ HWND DockWindow::BarHandle() const { return impl_->bar; }
 bool DockWindow::Visible() const { return impl_->visible; }
 void DockWindow::RefreshDesktopLayer() { impl_->RestackVisible(); }
 bool DockWindow::LayersVisible() const {
-    // Hidden under a maximized window still counts: it returns by itself.
+    // Protected fullscreen keeps the toolbar enabled and its AppBar reserved.
     return impl_->visible && impl_->icons && impl_->bar &&
            (impl_->desktopLayer.Covered() || (IsWindowVisible(impl_->icons) && IsWindowVisible(impl_->bar)));
 }

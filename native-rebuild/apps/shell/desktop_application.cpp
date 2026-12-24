@@ -1438,6 +1438,7 @@ struct DesktopApplication::State {
         lume::platform::windows::desktop_level::Watcher desktopLevel;
         if(!options.verification) {
             SetGamePreferences(applicationSettings.Preferences());
+            window_layer::configuredGame=[this](HWND foreground){return gamePolicy.IsConfiguredGame(foreground);};
             window_layer::balancedPolicy=[this](const auto& context){return ObserveGame(context);};
             // Screen selection overlays can cover a full display. Keep visual
             // suppression disabled while resource balancing still runs.

@@ -3,6 +3,7 @@
 #include "platform/windows/organizer/shell_open.h"
 #include "platform/windows/windows_settings.h"
 #include "platform/windows/shell_location.h"
+#include "platform/windows/lume_window_ids.h"
 #include <windows.h>
 #include <appmodel.h>
 #include <appxpackaging.h>
@@ -367,6 +368,7 @@ LRESULT CALLBACK ShellMenuOwnerProcedure(HWND hwnd,UINT message,WPARAM w,LPARAM 
         if(SUCCEEDED(context->QueryInterface(IID_PPV_ARGS(extended.Put())))&&
            SUCCEEDED(extended->HandleMenuMsg(message,w,l)))return 0;
     }
+    if(message==WM_CANCELMODE){EndMenu();return 0;}
     if(context&&message==WM_MENUCHAR){
         Com<IContextMenu3> extended;
         if(SUCCEEDED(context->QueryInterface(IID_PPV_ARGS(extended.Put())))){
@@ -450,10 +452,14 @@ bool ShowShellContextMenu(HWND parent,POINT point,const std::vector<std::wstring
     HWND menuOwner=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_LAYERED,ShellMenuOwnerClass,L"",
         WS_POPUP,-32000,-32000,1,1,nullptr,nullptr,cls.hInstance,nullptr);
     if(!menuOwner){DestroyMenu(menu);return false;}
+    // Mark the logical owner without synchronously coupling the shell UI STA
+    // to the toolbar thread through Win32 cross-thread ownership.
+    if(dock.actions) SetPropW(menuOwner,lume::window_ids::DockShellMenuOwnerProp,parent);
     SetLayeredWindowAttributes(menuOwner,0,0,LWA_ALPHA);
     SetWindowLongPtrW(menuOwner,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(context.value));
     ShowWindow(menuOwner,SW_SHOWNOACTIVATE);
-    if(!IsWindow(parent)||(dockPhase&&InterlockedCompareExchange(dockPhase,DockShowing,DockPreparing)!=DockPreparing)||
+    if(!IsWindow(parent)||(dock.actions&&(!IsWindowVisible(parent)||GetPropW(parent,lume::window_ids::LayerSuppressedProp)))||
+       (dockPhase&&InterlockedCompareExchange(dockPhase,DockShowing,DockPreparing)!=DockPreparing)||
        !SetForegroundWindow(menuOwner)||GetForegroundWindow()!=menuOwner){
         SetWindowLongPtrW(menuOwner,GWLP_USERDATA,0);
         DestroyMenu(menu);DestroyWindow(menuOwner);return false;

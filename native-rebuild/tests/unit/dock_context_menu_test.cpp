@@ -714,31 +714,34 @@ void Scenario() {
             constexpr WPARAM summonHotkeyId = 0x7b6;
             SendMessageW(helper, WM_HOTKEY, summonHotkeyId, MAKELPARAM(MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_F24));
         };
-        Check(!topmost(icons) && !topmost(bar), "Dock initially stays in the desktop band");
+        const auto summoned = [&] {
+            return window_layer::windows.at(icons).dockSummon == window_layer::DockSummon::Normal;
+        };
+        Check(topmost(icons) && topmost(bar) && !summoned(), "toolbar needs no summon");
         summon();
-        Check(topmost(icons) && topmost(bar), "the summon shortcut raises both Dock layers");
+        Check(topmost(icons) && topmost(bar) && summoned(), "the summon shortcut starts a toolbar session");
         summon();
-        Check(!topmost(icons) && !topmost(bar), "pressing the shortcut again restores both Dock layers");
+        Check(topmost(icons) && topmost(bar) && !summoned(), "pressing the shortcut again restores both Dock layers");
         const auto changeSummonMode = [&](PageCommand command) {
             const auto result = session.HandlePage(command);
             Check(result && nlohmann::json::parse(*result).value("saved", false), "save the chosen Dock summon mode");
             return nlohmann::json::parse(*result);
         };
         summon();
-        Check(topmost(icons) && topmost(bar), "raise Dock before changing modes");
+        Check(topmost(icons) && topmost(bar) && summoned(), "summon Dock before changing modes");
         const auto edgeState = changeSummonMode(PageCommand::DockSummonEdgeMode);
         Check(edgeState.value("summonEnabled", false) && edgeState.value("summonMode", "") == "edge" &&
               !edgeState.value("summonHotkeyRegistered", true),
               "edge mode stays enabled with the old shortcut unregistered");
-        Check(!topmost(icons) && !topmost(bar), "switching modes restores both layers to the desktop band");
+        Check(topmost(icons) && topmost(bar) && !summoned(), "switching modes ends summon without demoting the toolbar");
         summon();
-        Check(!topmost(icons) && !topmost(bar), "a stale hotkey message cannot raise Dock in edge mode");
+        Check(topmost(icons) && topmost(bar) && !summoned(), "a stale hotkey message cannot raise Dock in edge mode");
         const auto shortcutState = changeSummonMode(PageCommand::DockSummonShortcutMode);
         Check(shortcutState.value("summonMode", "") == "shortcut" && shortcutState.value("summonHotkeyRegistered", false) &&
               session.Snapshot().summonShortcutCode == prefs.summonShortcutCode,
               "switching back to shortcut mode re-registers the same custom shortcut");
         summon();
-        Check(topmost(icons) && topmost(bar), "the restored shortcut raises Dock again");
+        Check(topmost(icons) && topmost(bar) && summoned(), "the restored shortcut summons Dock again");
         summon();
         const auto items = lume::dock::DockItems(prefs.pinned, {}, {},
             lume::platform::windows::dock_sources::PathKey);
