@@ -25,18 +25,21 @@ InstalledApps DefaultInstalledApps(const std::set<std::string>& executableKeys);
 // Programs with a taskbar-style window (visible, unowned, not a tool window,
 // not cloaked), excluding this process and Explorer's shell windows.
 std::vector<dock::RunningApp> RunningApps();
-// Restores and focuses the program's windows; a program already in front is
-// minimized, and one with several windows cycles to the next. Returns false
-// when the program has no window (the caller starts it instead).
-bool ActivateProgram(const std::string& executable, bool animateActivation = false, std::string_view appId = {});
+// Distinguish discovery from activation: a matched window must never cause
+// another instance to launch if Windows rejects or delays the request.
+// Requested describes asynchronous work, not a confirmed focus change.
+enum class ActivationResult { NotFound, Confirmed, Requested, Denied };
+// Restores and focuses an existing window; a program already in front is
+// minimized, and one with several windows cycles to the next.
+ActivationResult ActivateProgram(const std::string& executable, bool animateActivation = false, std::string_view appId = {});
 bool CloseProgram(const std::string& executable, std::string_view appId = {});
 // Taskbar-style windows in first-seen order, each marked minimized or not.
 std::vector<dock::ProgramWindow> ProgramWindows();
 std::vector<dock::ProgramWindow> ProgramWindowsFor(const std::string& executable, std::string_view appId = {});
 // Restores and focuses a window; a window already in front is minimized.
-bool ActivateWindow(std::uint64_t handle, bool animateActivation = false);
+ActivationResult ActivateWindow(std::uint64_t handle, bool animateActivation = false);
 // Selecting a preview always restores/focuses; it never toggles minimization.
-bool FocusWindow(std::uint64_t handle);
+ActivationResult FocusWindow(std::uint64_t handle);
 // True when `path` is the Recycle Bin, or a shortcut to it.
 bool IsRecycleBin(const std::string& path);
 // Accepts existing, real local targets. Managed Shell shortcuts and drive roots
