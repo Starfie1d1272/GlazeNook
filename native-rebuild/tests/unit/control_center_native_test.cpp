@@ -53,6 +53,34 @@ void PrewarmVisibilityRegression(HWND owner){
 }
 LPARAM Point(HWND window,int x,int y){const auto dpi=GetDpiForWindow(window);return MAKELPARAM(MulDiv(x,dpi,96),MulDiv(y,dpi,96));}
 void Click(HWND window,int x,int y){const auto point=Point(window,x,y);SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,point);SendMessageW(window,WM_LBUTTONUP,0,point);Pump();}
+void NetworkSettingsRegression(HWND owner){
+    struct Case { bool ethernet,wifi; std::vector<std::wstring> expected; };
+    const Case cases[]{
+        {true,false,{L"ms-settings:network-ethernet",L"ms-settings:network-status",L"ms-settings:"}},
+        {false,true,{L"ms-settings:network-wifi",L"ms-settings:network-status",L"ms-settings:"}},
+        {true,true,{L"ms-settings:network-status",L"ms-settings:"}},
+        {false,false,{L"ms-settings:network-status",L"ms-settings:"}},
+    };
+    const auto instance=GetModuleHandleW(nullptr);
+    const auto look=ControlCenterWindow::Material::None;
+    for(const auto& test:cases){
+        // The radio can be on without an association, or unreadable while connected.
+        const Json state={{"ethernet",test.ethernet},{"wifi",{{"available",!test.wifi},{"on",!test.wifi},
+            {"ssid",test.wifi?"Native test network":""}}}};
+        auto worker=std::make_shared<cc::PanelWorker>([snapshot=state.dump()](auto,const auto&){return snapshot;});
+        std::vector<std::wstring> opened;
+        ControlCenterWindow center(worker,[&](HWND,const wchar_t* uri){opened.emplace_back(uri);return false;});
+        Check(center.Prewarm(instance,owner,look),"prewarm the network settings fixture");
+        Wait([&]{return !worker->Running();},"network snapshot reaches the hidden panel");
+        Check(center.Toggle(instance,owner,RECT{500,800,540,840},look)&&center.IsOpen(),"open the network settings fixture");
+        const auto window=center.Handle();
+        if(test.wifi){
+            SendMessageW(window,WM_KEYDOWN,VK_TAB,0);
+            SendMessageW(window,WM_KEYDOWN,test.ethernet?VK_SPACE:VK_RETURN,0);
+        }else Click(window,170,32);
+        Check(opened==test.expected&&center.IsOpen(),"the network status button opens the matching settings with unique fallbacks");
+    }
+}
 HWND Password(){HWND result=nullptr;EnumThreadWindows(GetCurrentThreadId(),[](HWND window,LPARAM data)->BOOL{wchar_t name[64]{};GetClassNameW(window,name,64);if(std::wstring(name)==L"LumeControlCenterPassword"){*reinterpret_cast<HWND*>(data)=window;return FALSE;}return TRUE;},reinterpret_cast<LPARAM>(&result));return result;}
 void BluetoothIsolationRegression(HWND owner){
     std::atomic<int> reads=0,wifiViews=0,wifiScans=0,volume=-1,discoveries=0,active=0,maximum=0,pairs=0,misrouted=0;
@@ -210,7 +238,7 @@ int main(int argc,char** argv){
         return state.dump();
     });
     const auto children=Children();ULONGLONG firstMs=0;
-    if(!interaction&&!firstFrame&&!fallback){PrewarmVisibilityRegression(owner);BluetoothIsolationRegression(owner);}
+    if(!interaction&&!firstFrame&&!fallback){PrewarmVisibilityRegression(owner);BluetoothIsolationRegression(owner);NetworkSettingsRegression(owner);}
     {
         std::vector<std::wstring> opened;bool allowLaunch=false;
         ControlCenterWindow center(queue,[&](HWND,const wchar_t* uri){opened.emplace_back(uri);return allowLaunch;});const auto warming=GetTickCount64();Check(center.Prewarm(GetModuleHandleW(nullptr),owner,look),"snapshot prewarm starts asynchronously");

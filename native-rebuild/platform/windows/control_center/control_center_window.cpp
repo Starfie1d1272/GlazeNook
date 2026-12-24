@@ -61,6 +61,8 @@ bool LaunchSettings(HWND owner,const wchar_t* uri){
 }
 const wchar_t* SettingsUri(const std::string& page) {
     if (page == "wifi") return L"ms-settings:network-wifi";
+    if (page == "ethernet") return L"ms-settings:network-ethernet";
+    if (page == "network") return L"ms-settings:network-status";
     if (page == "bluetooth") return L"ms-settings:bluetooth";
     if (page == "hotspot") return L"ms-settings:network-mobilehotspot";
     if (page == "sound") return L"ms-settings:sound";
@@ -381,8 +383,20 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         if(std::string(key)=="volume")Hit({20,y+4,32,32},"mute",!muted);
     }
     void Main(){
-        Text(T(L"控制中心",L"Control center"),{16,16,96,32},15,1,true);Glyph("settings",329,22);Hit({322,16,34,32},"settings","home");
-        const auto wifi=Group("wifi");Panel({115,17,145,30},15,.08f);Text(settingsFailed?T(L"设置未能打开",L"Settings unavailable"):state.value("ethernet",false)?T(L"以太网",L"Ethernet"):Wide(wifi.value("ssid",std::string{})),{124,16,127,32},12,.8f);
+        Text(T(L"控制中心",L"Control center"),{16,16,96,32},15,1,true);
+        const auto wifi=Group("wifi");
+        const auto ssid=wifi.value("ssid",std::string{});
+        const bool ethernet=state.value("ethernet",false),wifiConnected=!ssid.empty();
+        const char* networkPage=ethernet==wifiConnected?"network":ethernet?"ethernet":"wifi";
+        const auto networkLabel=ethernet&&wifiConnected?T(L"以太网和 Wi-Fi",L"Ethernet and Wi-Fi"):
+            ethernet?T(L"以太网",L"Ethernet"):wifiConnected?Wide(ssid):
+            fresh?T(L"未连接",L"Not connected"):T(L"网络设置",L"Network settings");
+        const WidgetRect networkButton{115,17,145,30};
+        Panel(networkButton,15,.08f);
+        Text(settingsFailed?T(L"设置未能打开",L"Settings unavailable"):networkLabel,{124,17,112,30},12,1.f);
+        Glyph("right",237,22);
+        Hit(networkButton,"settings",networkPage);
+        Glyph("settings",329,22);Hit({322,16,34,32},"settings","home");
         const auto battery=Group("battery");if(battery.value("available",false))Text(std::to_wstring(battery.value("percent",0))+L"%",{269,16,50,32},12,.75f);
         const auto sub=[&](const char* key){
             if(!fresh)return T(L"正在读取…",L"Loading…");
@@ -392,7 +406,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
             }
             return On(key)?T(L"已开启",L"On"):T(L"已关闭",L"Off");
         };
-        Tile(16,60,"wifi",L"Wi-Fi",wifi.value("ssid",std::string{}).empty()?sub("wifi"):Wide(wifi["ssid"].get<std::string>()),true);
+        Tile(16,60,"wifi",L"Wi-Fi",ssid.empty()?sub("wifi"):Wide(ssid),true);
         Tile(191,60,"bluetooth",T(L"蓝牙",L"Bluetooth"),sub("bluetooth"),true);
         const auto reason=Group("hotspot").value("reason",std::string{});
         const auto hotSub=Available("hotspot")?sub("hotspot"):reason=="no-network"?T(L"未连接网络",L"No network"):
@@ -552,10 +566,12 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         else if(key=="settings"){
             const auto target=hit.value.get<std::string>();const auto uri=SettingsUri(target);if(!uri)return;
             const bool noWifi=(target=="wifi"||target=="wifi-more")&&fresh&&!Available("wifi")&&state.value("wifiAdapter",true)==false;
+            const bool networkDetail=target=="wifi"||target=="wifi-more"||target=="ethernet";
+            const auto networkUri=SettingsUri("network");
             const auto launch=openSettings?openSettings:LaunchSettings;
-            bool opened=launch(window,noWifi?L"ms-settings:network-status":uri);
-            if(!opened&&(target=="wifi"||target=="wifi-more")&&!noWifi)opened=launch(window,L"ms-settings:network-status");
-            if(!opened&&target!="home")opened=launch(window,L"ms-settings:");
+            bool opened=launch(window,noWifi?networkUri:uri);
+            if(!opened&&networkDetail&&!noWifi)opened=launch(window,networkUri);
+            if(!opened&&target!="home")opened=launch(window,SettingsUri("home"));
             if(opened){Close();return;}settingsFailed=true;
         }
         else if(key=="network"){
@@ -617,10 +633,11 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
                     self->Push(key,wp==VK_HOME?0:wp==VK_END?100:std::clamp(current+((wp==VK_RIGHT||wp==VK_UP)?1:-1),0,100));self->Render();}}
             else if((wp==VK_RETURN||wp==VK_SPACE)&&self->focus>=0&&static_cast<std::size_t>(self->focus)<self->hits.size()){const auto action=self->hits[static_cast<std::size_t>(self->focus)];self->Activate(action);}return 0;
         case WM_ACTIVATE:
+            if(LOWORD(wp)!=WA_INACTIVE)return DefWindowProcW(hwnd,message,wp,lp);
             // Disabling the active parent before showing its password popup
             // can send WA_INACTIVE with no destination. That popup handles its
             // own focus loss and remains protected by the outside-click watch.
-            if(LOWORD(wp)==WA_INACTIVE&&self->shown){const auto to=reinterpret_cast<HWND>(lp);if(!(self->passwordWindow&&(!to||to==self->passwordWindow)))self->Dismiss();}return 0;
+            if(self->shown){const auto to=reinterpret_cast<HWND>(lp);if(!(self->passwordWindow&&(!to||to==self->passwordWindow)))self->Dismiss();}return 0;
         case WM_ACTIVATEAPP:if(!wp&&self->shown)self->Dismiss();return 0;
         case kDismiss:if(self->shown&&static_cast<cc::PanelWorker::Generation>(wp)==self->workerGeneration)self->Dismiss();return 0;
         case WM_TIMER:
