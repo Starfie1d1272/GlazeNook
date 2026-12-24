@@ -26,10 +26,8 @@ file(REMOVE "${UI_DESTINATION}/dynamic-island-preview.html")
 if(NOT EXISTS "${UI_SOURCE}/island-customization.js")
   file(REMOVE "${UI_DESTINATION}/island-customization.js")
 endif()
-# Do not stage third-party fonts, character artwork, or audio without permission.
+# Do not stage the excluded notification artwork or audio.
 set(excluded_assets
-  "assets/fonts/GeosansLight.ttf" "assets/fonts/Ruthligos.ttf"
-  "assets/fonts/Anurati.otf" "assets/fonts/Futurist Fixed-width.ttf"
   "assets/notifications/off-work-squidward.png" "assets/notifications/off-work-squidward.wav")
 foreach(relative IN LISTS excluded_assets)
   file(REMOVE "${UI_DESTINATION}/${relative}")

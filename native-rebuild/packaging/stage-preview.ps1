@@ -20,8 +20,13 @@ foreach ($product in @('GlazeNook.exe','LumeIconHost.exe','LumeGlass.dll','LumeG
     'LumeMinimize.NOTICE.md','LumeMinimize.SOURCES.md')) {
     Copy-Item -LiteralPath (Join-Path $build $product) -Destination $stage -Recurse
 }
-foreach ($asset in @('fonts/GeosansLight.ttf','fonts/Ruthligos.ttf','fonts/Anurati.otf',
-    'fonts/Futurist Fixed-width.ttf','notifications/off-work-squidward.png','notifications/off-work-squidward.wav')) {
+foreach ($font in @('GeosansLight.ttf','Ruthligos.ttf','Anurati.otf',
+    'Futurist Fixed-width.ttf','Quicksand.otf','Allura.otf')) {
+    if (!(Test-Path -LiteralPath (Join-Path $stage "ui/assets/fonts/$font") -PathType Leaf)) {
+        throw "Missing clock font in preview: $font"
+    }
+}
+foreach ($asset in @('notifications/off-work-squidward.png','notifications/off-work-squidward.wav')) {
     if (Test-Path -LiteralPath (Join-Path $stage "ui/assets/$asset")) {
         throw "Unexpected asset in preview: $asset"
     }
