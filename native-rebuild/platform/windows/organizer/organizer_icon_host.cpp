@@ -103,7 +103,7 @@ bool ShellImage(IWICImagingFactory* factory,const wchar_t* path,Message& message
     if(std::wstring_view(path).find(L"shell-unavailable")!=std::wstring_view::npos)return false;
 #endif
     Com<IShellItemImageFactory> image;Com<IWICBitmap> source;Bitmap bitmap;
-    auto flags=SIIGBF_THUMBNAILONLY;
+    SIIGBF flags=SIIGBF_THUMBNAILONLY;
     if(!thumbnail){
         const auto attributes=GetFileAttributesW(path);
         const bool folder=attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_DIRECTORY);
