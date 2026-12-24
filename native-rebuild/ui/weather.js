@@ -243,7 +243,7 @@ export function weatherPage(state,tab='settings') {
       `<div class="setting-row"><label for="weather-material">${t('材质设置','Material')}</label>${settingsSelect('weather-material',t('材质设置','Material'),p.material,materials(),disabled)}</div>`,t('外观','Appearance'))+
     glassSettingsSection('weather')+
     `${settingsReset('weather-reset',disabled)}`:
-    `<div class="settings-details"><h3>${t('功能说明','About this widget')}</h3><p>${h(description)}</p><p>${t('组件可拖动、调整大小或锁定，位置随拖动保存。右键菜单可依次选择省份、城市和区县定位；按 F5 可刷新天气。退出 Lume 时组件一同关闭。','Drag, resize or lock the widget. Its position is saved when dragged. Use the context menu to choose a province, city and district in sequence, or press F5 to refresh the weather. The widget closes when you exit Lume.')}</p>`+
+    `<div class="settings-details"><h3>${t('功能说明','About this widget')}</h3><p>${h(description)}</p><p>${t('组件可拖动、调整大小或锁定，位置随拖动保存。右键菜单可依次选择省份、城市和区县定位；按 F5 可刷新天气。退出 Glimm 时组件一同关闭。','Drag, resize or lock the widget. Its position is saved when dragged. Use the context menu to choose a province, city and district in sequence, or press F5 to refresh the weather. The widget closes when you exit Glimm.')}</p>`+
     `</div>`;
   return settingsFrame({title:t('天气','Weather'),description,tab,body,status:weatherStatus(state),error:state.weatherStatus==='error',scope:'weather'});
 }

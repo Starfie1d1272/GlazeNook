@@ -1,6 +1,6 @@
 # Native clock typography
 
-GlazeNook uses its own text layouts for the three legacy style identifiers.
+Glimm uses its own text layouts for the three legacy style identifiers.
 It does not package the original Rainmeter layouts or unverified font files.
 The original skin credits are retained in `ui/assets/sources`; DirectWrite
 loads the separately licensed Quicksand and Allura fonts into a private collection.

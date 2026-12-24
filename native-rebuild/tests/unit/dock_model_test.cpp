@@ -203,10 +203,10 @@ int main() {
     Check(movedLume.size() == 4 && movedLume[0].kind == Kind::Launchpad &&
           movedLume[1].kind == Kind::Pinned && movedLume[2].kind == Kind::Lume &&
           movedLume[1].orderIndex == 0 && movedLume[2].orderIndex == 1,
-          "Lume follows its saved insertion slot");
+          "Glimm follows its saved insertion slot");
     Check(DockItems(pinned, targets, {}, key, false, 0).size() == 3 &&
           DockItems(pinned, targets, {}, key, false, 0)[1].kind == Kind::Pinned,
-          "Lume can be hidden without removing pinned items");
+          "Glimm can be hidden without removing pinned items");
     {
         Preferences manager;
         manager.showNotificationArea = false;
@@ -215,11 +215,11 @@ int main() {
         manager.lumeVisible = false;
         manager.pinned = pinned;
         manager.lumePosition = 1;
-        const std::string executable = "C:\\Lume\\Lume.exe";
+        const std::string executable = "C:\\Apps\\Glimm.exe";
         const std::vector<RunningApp> other{{"C:\\Apps\\editor.exe", "Editor"}};
         const auto open = DockItemsFor(manager, targets, other, key, executable, true);
         Check(open.size() == 6 && open[3].kind == Kind::Separator && open[4].name == "Editor" &&
-              open[5].kind == Kind::Running && open[5].path == executable && open[5].name == "Lume" && open[5].running,
+              open[5].kind == Kind::Running && open[5].path == executable && open[5].name == "Glimm" && open[5].running,
               "open manager appears after other running programs even when its pin is hidden");
         const auto closed = DockItemsFor(manager, targets, other, key, executable, false);
         Check(closed.size() == 5 && closed.back().name == "Editor", "closed manager leaves the running section");
@@ -227,10 +227,10 @@ int main() {
         Check(quiet.size() == 3 && quiet.back().kind == Kind::Pinned, "resident widgets alone add no running Lume or separator");
         manager.lumeVisible = true;
         const auto both = DockItemsFor(manager, targets, other, key, executable, true);
-        Check(both.size() == 6 && both[2].kind == Kind::Lume && both[2].running && both.back().name == "Editor",
+        Check(both.size() == 6 && both[2].kind == Kind::Lume && both[2].name == "Glimm" && both[2].running && both.back().name == "Editor",
               "the open fixed manager appears once, with its running dot");
         auto duplicate = other;
-        duplicate.push_back({"c:\\lume\\LUME.EXE", "Lume"});
+        duplicate.push_back({"c:\\apps\\GLIMM.EXE", "Glimm"});
         Check(DockItemsFor(manager, targets, duplicate, key, executable, true).size() == both.size(),
               "self entry is deduplicated by path key");
         Check(DockItemsFor(manager, targets, other, key, {}, true).size() == closed.size() + 1,
@@ -302,7 +302,7 @@ int main() {
         visibility.lumePosition = 1;
         const std::vector<ProgramIdentity> resolved{targets[0], {"C:\\Program Files (x86)\\WeGame\\wegame.exe"}, targets[1]};
         const std::string launcherUi = "C:\\Program Files (x86)\\WeGame\\x64\\wegameui.exe";
-        const std::string executable = "C:\\Lume\\Lume.exe";
+        const std::string executable = "C:\\Apps\\Glimm.exe";
         const std::vector<RunningApp> active{{"c:\\program files\\chrome\\CHROME.EXE", "Chrome"},
             {launcherUi, "WeGame UI", false, 12}, {"C:\\Apps\\editor.exe", "Editor"},
             {"C:\\Apps\\editor.exe", "Editor duplicate"}, {targets[1].path, "Music", true}};
@@ -429,7 +429,7 @@ int main() {
     appearance.lumeVisible = false;
     appearance.lumePosition = 2;
     Check(Encode(appearance, text) && Decode(text, decoded, key) && !decoded.lumeVisible &&
-          decoded.lumePosition == 2, "Lume visibility and position survive save/reopen");
+          decoded.lumePosition == 2, "Glimm visibility and position survive save/reopen");
         Check(Decode("{\"version\":1,\"enabled\":true,\"frosted\":false,\"pinned\":[],\"added\":[]}", decoded, key) &&
           decoded.position == 50 && decoded.positionMode == lume::dock::PositionCenter && decoded.positionOffset == 0 &&
           decoded.bottomOffset == 0 && decoded.iconSpacing == 10,

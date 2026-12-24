@@ -288,7 +288,7 @@ struct DockSession::Impl {
                     const HWND window = options.managerWindow();
                     std::vector<dock::ProgramWindow> result;
                     if (window && IsWindowVisible(window))
-                        result.push_back({target, "Lume", reinterpret_cast<std::uint64_t>(window), IsIconic(window) != FALSE});
+                        result.push_back({target, "Glimm", reinterpret_cast<std::uint64_t>(window), IsIconic(window) != FALSE});
                     return result;
                 }
                 return dock_sources::ProgramWindowsFor(target, item.appId);
@@ -719,7 +719,7 @@ struct DockSession::Impl {
         if (!icons.SetPaths(unique, [target,pending=iconNotificationPending] {
                 if(!pending->exchange(true)&&!PostMessageW(target,IconsUpdated,0,0))pending->store(false);
             }, iconPixels))
-            OutputDebugStringW(L"Lume Dock icon cache update rejected\n");
+            OutputDebugStringW(L"Glimm Dock icon cache update rejected\n");
     }
     void ResolveTargets() {
         targets.clear();
@@ -822,7 +822,7 @@ struct DockSession::Impl {
         auto running = dock_sources::RunningApps();
         const bool managerOpen = managerVisible && managerVisible();
         if (managerOpen && options.managerWindow && !lumePath.empty())
-            running.push_back({lumePath, "Lume", false, reinterpret_cast<std::uint64_t>(options.managerWindow())});
+            running.push_back({lumePath, "Glimm", false, reinterpret_cast<std::uint64_t>(options.managerWindow())});
         auto effectivePrefs = prefs;
         effectivePrefs.animation = AnimationEnabled();
         auto next = dock::DockItemsFor(effectivePrefs, ResolveRunningTargets(running), running, pathKey, lumePath, managerOpen, collectionTargets);
@@ -1190,7 +1190,7 @@ struct DockSession::Impl {
                 self->LogMotionFailure();
                 self->Refresh(true);
             } else self->Refresh();
-            if(self->ready&&!self->icons.RetryMissing())OutputDebugStringW(L"Lume Dock icon recovery rejected\n");
+            if(self->ready&&!self->icons.RetryMissing())OutputDebugStringW(L"Glimm Dock icon recovery rejected\n");
             return 0;
         }
         return DefWindowProcW(hwnd, message, w, l);

@@ -62,7 +62,7 @@ inline bool AppendDockShellMenu(HMENU root,DockShellMenuOptions options,UINT com
     }
     ok=ok&&add(menu,A::Settings,L"Dock 设置",L"Dock settings")&&
         add(menu,A::CloseDock,L"关闭 Dock",L"Close Dock")&&
-        AppendMenuW(root,MF_POPUP,reinterpret_cast<UINT_PTR>(menu),L"LumeDesktop");
+        AppendMenuW(root,MF_POPUP,reinterpret_cast<UINT_PTR>(menu),L"Glimm");
     if(!ok)DestroyMenu(menu);
     return ok;
 }

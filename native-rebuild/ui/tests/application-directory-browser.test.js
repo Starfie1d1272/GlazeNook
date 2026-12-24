@@ -49,7 +49,7 @@ test('data folder cancellation, pending migration, errors and applied path in th
       await reply({pendingDataDirectory:target});
       assert.equal(await path.textContent(),current);
       assert.ok((await notice.textContent()).includes(target));
-      assert.match(await notice.textContent(),/完全退出 Lume 再启动/);
+      assert.match(await notice.textContent(),/完全退出 Glimm 再启动/);
       assert.equal(await page.locator('[data-settings-text="dataFolderCancel"]').isVisible(),true);
       assert.equal(await notice.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
       assert.equal(await notice.evaluate(el=>el.getBoundingClientRect().bottom<=
@@ -64,10 +64,10 @@ test('data folder cancellation, pending migration, errors and applied path in th
       assert.match(await error.textContent(),/original folder/);
       assert.equal(await page.locator('[data-settings-text="dataFolderCancel"]').isVisible(),false);
       await reply({dataDirectoryError:'data-directory-unavailable'});
-      assert.match(await error.textContent(),/fallback folder.*original drive.*fully quit and restart Lume/);
-      assert.match(await downloads.textContent(),/restart Lume.*new wallpapers/);
+      assert.match(await error.textContent(),/fallback folder.*original drive.*fully quit and restart Glimm/);
+      assert.match(await downloads.textContent(),/restart Glimm.*new wallpapers/);
       await reply({language:'zh-CN'});
-      assert.match(await error.textContent(),/本次使用备用目录.*磁盘.*完全退出 Lume 后再启动/);
+      assert.match(await error.textContent(),/本次使用备用目录.*磁盘.*完全退出 Glimm 后再启动/);
       await reply({dataDirectory:target,dataDirectoryError:''});
       assert.equal(await path.textContent(),target);
       assert.equal(await error.isVisible(),false);

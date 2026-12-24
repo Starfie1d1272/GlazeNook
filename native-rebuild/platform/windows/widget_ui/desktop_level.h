@@ -311,7 +311,7 @@ public:
         if (!Owned()) {
             Reset();
             window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC",
-                L"Lume desktop placement anchor", WS_POPUP | WS_DISABLED,
+                L"Glimm desktop placement anchor", WS_POPUP | WS_DISABLED,
                 0, 0, 0, 0, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         }
         // Show Desktop (Win+D) raises Explorer to the top of the normal band,

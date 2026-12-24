@@ -150,7 +150,7 @@ export function musicPlaybackError(error) {
     'music-source-network':'网络连接失败，请检查网络后重试',
     'music-source-unavailable':'音乐平台暂未提供可播放音源，请稍后重试',
     'music-source-not-playable':'音乐平台未返回可播放音源，可以试试其他歌曲或音乐来源',
-    'music-source-protected-audio':'音乐平台仅提供受保护的音源，Lume 无法播放这首歌',
+    'music-source-protected-audio':'音乐平台仅提供受保护的音源，Glimm 无法播放这首歌',
     'music-source-unsupported':'音乐平台不支持当前播放方式，可以试试其他歌曲或音乐来源',
     'music-source-timeout':'获取音源超时，请检查网络后重试',
     'music-source-service':'音乐平台响应异常，请稍后重试',

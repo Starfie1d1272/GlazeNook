@@ -608,7 +608,7 @@ struct DesktopApplication::State {
             if(const auto report=ParseDiagnosticReportCommand(message)) {
                 if(report->action=="open-logs")OpenLogFolder();
                 else if(report->action=="open-help")
-                    ShellExecuteW(window.Handle(),L"open",L"https://github.com/Starfie1d1272/GlazeNook/issues",nullptr,nullptr,SW_SHOWNORMAL);
+                    ShellExecuteW(window.Handle(),L"open",L"https://github.com/Starfie1d1272/Glimm/issues",nullptr,nullptr,SW_SHOWNORMAL);
                 else if(report->action=="copy")StartDiagnosticJob(DiagnosticJob::Copy,report->note);
                 else if(report->action=="self-check")StartDiagnosticJob(DiagnosticJob::Check,{});
                 else StartDiagnosticJob(DiagnosticJob::Report,report->note);
@@ -1135,7 +1135,7 @@ struct DesktopApplication::State {
         if(signature.empty()||!diagnosticTray||options.verification||exiting)return;
         std::string titles;
         for(const auto& check:checks)if(check.status==CheckStatus::Problem)titles+=(titles.empty()?"":"、")+check.title;
-        diagnosticTray->ShowNotice(L"GlazeNook 自检发现问题",Wide("“"+titles+"”可能无法正常工作。点击查看原因和解决办法。"));
+        diagnosticTray->ShowNotice(L"Glimm 自检发现问题",Wide("“"+titles+"”可能无法正常工作。点击查看原因和解决办法。"));
     }
     void DrainReport() {
         const auto result=diagnosticJobs.Drain();
@@ -1635,7 +1635,7 @@ int RunDesktopApplication(HINSTANCE instance){
     if(!explorerGate || GetLastError()==ERROR_ALREADY_EXISTS) {
         if(explorerGate)CloseHandle(explorerGate);
         CloseHandle(singleton);
-        MessageBoxW(nullptr,L"请先从系统托盘退出 Lume，再打开 GlazeNook。",product::Name,MB_OK|MB_ICONINFORMATION);
+        MessageBoxW(nullptr,L"请先从系统托盘退出 Lume，再打开 Glimm。",product::Name,MB_OK|MB_ICONINFORMATION);
         return 1;
     }
     SetCurrentProcessExplicitAppUserModelID(product::AppUserModelId);
@@ -1650,7 +1650,7 @@ int RunDesktopApplication(HINSTANCE instance){
         lume::platform::windows::diag::Initialize(std::filesystem::u8path(dataRoot)/L"Diagnostics");
     lume::platform::windows::diag::InstallCrashHandler();
     if(!dataMoveError.empty())lume::platform::windows::diag::Log("app","data directory: "+dataMoveError);
-    lume::platform::windows::diag::Log("app",std::string("GlazeNook ")+lume::application_settings::CurrentVersion+" started"+
+    lume::platform::windows::diag::Log("app",std::string("Glimm ")+lume::application_settings::CurrentVersion+" started"+
         (launch.kind==lume::platform::windows::ShellLaunchKind::TrayOnly?" at sign-in (tray only)":"")+", pid "+std::to_string(GetCurrentProcessId()));
     // The environment once per run, off the startup path.
     std::thread([]{

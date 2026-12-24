@@ -5,13 +5,13 @@
 add_executable(LumeLauncher WIN32 apps/launcher/main.cpp platform/windows/lume_app.rc)
 
 add_executable(LumeShell WIN32 apps/shell/main.cpp platform/windows/lume_app.rc)
-set_target_properties(LumeShell PROPERTIES OUTPUT_NAME GlazeNook)
+set_target_properties(LumeShell PROPERTIES OUTPUT_NAME Glimm)
 
 # Metadata alone does not register identity. A trusted signed identity package
 # can be supplied to the installer for normal per-user registration.
 option(LUME_NOTIFICATION_IDENTITY "Build optional desktop notification identity metadata" OFF)
 if(LUME_NOTIFICATION_IDENTITY)
-  message(FATAL_ERROR "GlazeNook preview does not support the upstream sparse notification package")
+  message(FATAL_ERROR "Glimm preview does not support the upstream sparse notification package")
 endif()
 add_executable(LumeMusicHost WIN32 apps/music-host/main.cpp platform/windows/lume_app.rc)
 

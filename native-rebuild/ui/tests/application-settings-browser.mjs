@@ -169,10 +169,10 @@ try {
         assert.ok(geometry.avatar.x-5>=geometry.panel.x,
           `${viewport.width}：头像外侧 5px VIP 圆框不能被左侧滚动边界裁切`);
         await page.waitForFunction(()=>[...document.querySelectorAll('.application-account__avatar-badge img,.lume-titlebar__vip-badge img')].every(img=>img.complete&&img.naturalWidth===48));
-        const avatarGeometry=await page.locator('[data-lume-avatar-fallback] svg').boundingBox();
+        const avatarGeometry=await page.locator('[data-lume-avatar-fallback] img').boundingBox();
         assert.equal(avatarGeometry.width,18);assert.equal(avatarGeometry.height,18);
         assert.equal(await page.locator('[data-lume-avatar-fallback]').innerHTML(),
-          await page.locator('[data-account-avatar-fallback]').innerHTML(),'顶部和设置页共用 Lume 图标');
+          await page.locator('[data-account-avatar-fallback]').innerHTML(),'顶部和设置页共用 Glimm 图标');
         await page.locator('.lume-titlebar__login').click();
         await page.screenshot({path:path.join(output,`${viewport.width}-account-menu.png`)});
         await page.keyboard.press('Escape');

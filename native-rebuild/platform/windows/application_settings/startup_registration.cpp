@@ -8,7 +8,7 @@ namespace lume::platform::windows {
 namespace {
 using namespace application_settings;
 constexpr wchar_t RunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr auto& RunValue = product::Name;
+constexpr auto& RunValue = product::StableName;
 constexpr DWORD MaxBytes = 65536;
 struct RegistryKey {
     HKEY value = nullptr;

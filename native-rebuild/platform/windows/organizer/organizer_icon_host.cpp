@@ -343,9 +343,9 @@ bool ShowShellContextMenu(HWND parent,POINT point,const std::vector<std::wstring
         const auto settingsId=DockCommandBase+static_cast<UINT>(DockShellMenuAction::Settings);
         const bool dockMenu=!dock.actions||(child&&GetMenuItemCount(menu)==nativeCount+2&&
             GetMenuStringW(menu,nativeCount+1,title,_countof(title),MF_BYPOSITION)>0&&
-            lstrcmpW(title,L"LumeDesktop")==0&&
+            lstrcmpW(title,L"Glimm")==0&&
             GetMenuItemCount(child)==1&&GetMenuItemID(child,0)==settingsId);
-        const bool clean=dockMenu&&nativeCount>0&&!ContainsMenuLabel(menu,L"Lume 菜单")&&
+        const bool clean=dockMenu&&nativeCount>0&&!ContainsMenuLabel(menu,L"Glimm 菜单")&&
             !ContainsMenuLabel(menu,L"删除设置");
         DestroyMenu(menu);return clean;
     }

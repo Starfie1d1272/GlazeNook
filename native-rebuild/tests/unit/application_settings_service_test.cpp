@@ -174,6 +174,11 @@ void VerifyAutostartInitializationFailures() {
     }
 }
 void VerifyLegacyStartupMigration() {
+    const auto previous = EnabledStartupEntry(*StartupCommand(L"C:/Apps/GlazeNook.exe"));
+    Check(ClassifyStartupEntry(previous, L"C:/Apps/Glimm.exe") == StartupEntryKind::Legacy &&
+          ClassifyStartupEntry(previous, L"D:/Apps/Glimm.exe") == StartupEntryKind::OtherInstallation &&
+          ClassifyStartupEntry(EnabledStartupEntry(L"\"C:/Apps/GlazeNook.exe\" --other"), L"C:/Apps/Glimm.exe") == StartupEntryKind::Foreign,
+          "Glimm only migrates the exact old tray command beside its executable");
     const auto legacy = EnabledStartupEntry(L"\"C:\\Program Files\\Lume\\lume.exe\" -tray-only");
     const auto native = EnabledStartupEntry(*StartupCommand(L"C:\\Program Files\\Lume\\LumeShell.exe"));
     Fixture fresh;

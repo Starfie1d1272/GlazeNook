@@ -38,10 +38,10 @@ struct IsolatedProfile {
         ResetChoice();
     }
     void ResetChoice() const {
-        const auto status = RegDeleteTreeW(software, product::Name);
+        const auto status = RegDeleteTreeW(software, product::StableName);
         Expect(status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND, "reset only the isolated selection");
         HKEY lumeKey = nullptr;
-        Expect(RegCreateKeyExW(software, product::Name, 0, nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr,
+        Expect(RegCreateKeyExW(software, product::StableName, 0, nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr,
                                &lumeKey, nullptr) == ERROR_SUCCESS, "prepare volatile path settings");
         RegCloseKey(lumeKey);
     }
