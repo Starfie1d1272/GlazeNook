@@ -331,6 +331,7 @@ std::optional<std::wstring> MusicDesktopSession::HandleMessage(const std::wstrin
 std::wstring MusicDesktopSession::State() const { return impl_->State(); }
 bool MusicDesktopSession::Enabled() const { return impl_->prefs.enabled; }
 bool MusicDesktopSession::Running() const { return impl_->Running(); }
+bool MusicDesktopSession::ContentVisible() const { return impl_->controls.ContentVisible(); }
 void MusicDesktopSession::Shutdown() {
     impl_->Shutdown();
     impl_->NotifyChanged();
