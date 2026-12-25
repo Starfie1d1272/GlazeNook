@@ -52,7 +52,7 @@ constexpr UINT EdgeSummonRequested = WM_APP + 0x7b7;
 constexpr UINT DockLayoutLost = WM_APP + 0x7bb;
 constexpr UINT_PTR SettleTimer = 0x7b2, PollTimer = 0x7b3, PrepareTimer = 0x7b4;
 constexpr UINT_PTR EdgeSummonTimer = 0x7b8, EdgeLeaveTimer = 0x7ba;
-constexpr UINT_PTR MotionTimer = 0x7b9;
+constexpr UINT_PTR MotionTimer = 0x7b9, TrayMenuTimer = 0x7bc;
 constexpr UINT EdgeSummonDwellMs = 150, EdgeLeaveMs = 450;
 bool PointerButtonPressed() {
     for (const auto button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
@@ -221,6 +221,15 @@ struct DockSession::Impl {
         DockShellMenuOptions options;
     };
     std::optional<PendingMenu> pendingMenu;
+    struct PendingTrayMenu {
+        HWND owner;
+        POINT anchor;
+        control_center::TrayPlacement placement;
+        HMONITOR monitor;
+        std::future<std::vector<control_center::TrayApp>> apps;
+    };
+    std::optional<PendingTrayMenu> pendingTray;
+    bool trayMenuOpen = false;
     static inline thread_local UINT_PTR nextMenuToken = 0;
     // Restoration can fail before the helper exists. Its retry must outlive
     // teardown of a partially constructed Dock, but never the session.
@@ -1042,7 +1051,7 @@ struct DockSession::Impl {
         if (!edgeSummoned || !summoned) return;
         POINT cursor{};
         if (!GetCursorPos(&cursor) || NearSummonedDock(cursor)) return;
-        if (PointerButtonPressed() || GetCapture() || pendingMenu || openingNotificationArea.load() ||
+        if (PointerButtonPressed() || GetCapture() || pendingMenu || pendingTray || trayMenuOpen || openingNotificationArea.load() ||
             IsTrayOverflow(GetForegroundWindow()) || HitSummonedDock(cursor) ||
             IsWindowVisible(launchpad.Handle()) || IsWindowVisible(collectionPopup.Handle()) ||
             IsWindowVisible(controlCenter.Handle())) {
@@ -1099,6 +1108,7 @@ struct DockSession::Impl {
     }
     void DestroyHelper(bool keepIcons = false) {
         pendingMenu.reset();
+        pendingTray.reset();
         pendingRecycle.reset();
         if (summonHotkeyRegistered && helper) UnregisterHotKey(helper, SummonHotkeyId);
         summonHotkeyRegistered = false;
@@ -1189,6 +1199,7 @@ struct DockSession::Impl {
             }
             return 0;
         }
+        if (self && message == WM_TIMER && w == TrayMenuTimer) { self->PollTrayMenu(); return 0; }
         if (self && message == WM_TIMER && w == MotionTimer) {
             self->PollMotion();
             return 0;
@@ -1498,17 +1509,87 @@ struct DockSession::Impl {
             if (options.openNotificationAreaForTest) options.openNotificationAreaForTest(anchor);
             return;
         }
+        OpenTrayMenu(handle, anchor, placement, monitor);
+    }
+    void RunTrayAction(std::function<bool()> run) {
         if (openingNotificationArea.exchange(true)) return;
         try {
-            // Explorer may take time to create the overflow. Keep the Dock's UI thread free.
-            std::thread([anchor, placement, monitor] {
-                try { control_center::ToggleTrayOverflow(anchor, placement, monitor); }
-                catch (...) { diag::Log("dock-notification-area", "Explorer request failed"); }
+            std::thread([run = std::move(run)] {
+                try {
+                    if (!run()) diag::Log("dock-notification-area", "Native tray request unavailable");
+                } catch (...) { diag::Log("dock-notification-area", "Explorer request failed"); }
                 openingNotificationArea = false;
             }).detach();
         } catch (...) {
             openingNotificationArea = false;
             diag::Log("dock-notification-area", "Unable to start Explorer request");
+        }
+    }
+    void OpenTrayMenu(HWND owner, POINT anchor, control_center::TrayPlacement placement, HMONITOR monitor) {
+        if (pendingTray || trayMenuOpen || openingNotificationArea.load()) return;
+        if (control_center::TrayOverflowVisible()) {
+            RunTrayAction([=] { return control_center::ToggleTrayOverflow(anchor, placement, monitor); });
+            return;
+        }
+        // UIA discovery is click-time only, on an MTA worker. A detached
+        // packaged task owns its result; canceling the menu never waits on Explorer.
+        try {
+            std::packaged_task<std::vector<control_center::TrayApp>()> task(control_center::ReadVisibleTrayApps);
+            pendingTray.emplace(PendingTrayMenu{owner, anchor, placement, monitor, task.get_future()});
+            if (!SetTimer(helper, TrayMenuTimer, 25, nullptr)) { pendingTray.reset(); return; }
+            std::thread(std::move(task)).detach();
+        } catch (...) {
+            KillTimer(helper, TrayMenuTimer);
+            pendingTray.reset();
+        }
+    }
+    void PollTrayMenu() {
+        if (!pendingTray) { KillTimer(helper, TrayMenuTimer); return; }
+        if (pendingTray->apps.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) return;
+        KillTimer(helper, TrayMenuTimer);
+        auto menu = std::move(*pendingTray);
+        pendingTray.reset();
+        if (stopped || !ready || !UseMenuOwner(menu.owner)) return;
+        std::vector<control_center::TrayApp> apps;
+        try { apps = menu.apps.get(); } catch (...) {}
+        if (apps.empty()) {
+            RunTrayAction([anchor=menu.anchor, placement=menu.placement, monitor=menu.monitor] {
+                return control_center::ToggleTrayOverflow(anchor, placement, monitor);
+            });
+            return;
+        }
+        const auto root = CreatePopupMenu();
+        if (!root) return;
+        // Use a normal Windows menu, not screenshots of taskbar icons that
+        // would be stale or proxy clicks by moving the user's cursor.
+        AppendMenuW(root, MF_STRING, 1, L"隐藏的图标 / Hidden icons");
+        AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
+        for (std::size_t i = 0; i < apps.size(); ++i) {
+            const auto submenu = CreatePopupMenu();
+            if (!submenu) continue;
+            const auto base = static_cast<UINT_PTR>(2 + 2 * i);
+            AppendMenuW(submenu, MF_STRING, base, L"打开 / Open");
+            AppendMenuW(submenu, MF_STRING, base + 1, L"右键菜单 / Context menu");
+            if (!AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(submenu), apps[i].name.c_str()))
+                DestroyMenu(submenu);
+        }
+        const UINT alignment = menu.placement == control_center::TrayPlacement::Above ? TPM_BOTTOMALIGN :
+            menu.placement == control_center::TrayPlacement::Left ? TPM_RIGHTALIGN : TPM_TOPALIGN;
+        trayMenuOpen = true;
+        SetForegroundWindow(menu.owner);
+        const UINT selection = TrackPopupMenuEx(root, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | alignment,
+                                              menu.anchor.x, menu.anchor.y, menu.owner, nullptr);
+        trayMenuOpen = false;
+        DestroyMenu(root);
+        if (IsWindow(menu.owner)) PostMessageW(menu.owner, WM_NULL, 0, 0);
+        if (stopped || !ready || !UseMenuOwner(menu.owner)) return;
+        if (selection == 1) {
+            RunTrayAction([anchor=menu.anchor, placement=menu.placement, monitor=menu.monitor] {
+                return control_center::ToggleTrayOverflow(anchor, placement, monitor);
+            });
+        } else if (selection >= 2 && (selection - 2) / 2 < apps.size()) {
+            const auto app = std::move(apps[(selection - 2) / 2]);
+            RunTrayAction([app, context = (selection % 2) != 0] { return control_center::InvokeVisibleTrayApp(app, context); });
         }
     }
     void Activate(std::size_t index) {

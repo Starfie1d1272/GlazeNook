@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <optional>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -44,8 +45,19 @@ bool SetVolume(int percent);
 bool SetMute(bool muted);
 bool SetOutput(const std::wstring& id);
 bool SetBrightness(const std::wstring& display, int percent);
+// Live app icons advertised by Explorer's UI Automation provider. Only
+// returned identities can be invoked; reacquire and compare at click time.
+struct TrayApp {
+    HWND taskbar = nullptr;
+    DWORD explorerPid = 0;
+    std::vector<int> runtimeId;
+    std::wstring name;
+};
+std::vector<TrayApp> ReadVisibleTrayApps();
+bool InvokeVisibleTrayApp(const TrayApp&, bool contextMenu);
 enum class TrayPlacement { Above, Below, Left, Right };
 // Toggle Explorer’s native overflow. The anchor is in physical screen pixels;
 // use the Dock monitor even when the gap crosses a monitor boundary.
+bool TrayOverflowVisible();
 bool ToggleTrayOverflow(POINT anchor, TrayPlacement placement = TrayPlacement::Below, HMONITOR targetMonitor = nullptr);
 }  // namespace lume::platform::windows::control_center
