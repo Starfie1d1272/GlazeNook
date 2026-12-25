@@ -6,6 +6,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cwctype>
+#include <cstdint>
 #include <mutex>
 
 namespace lume::platform::windows {
@@ -60,6 +61,8 @@ struct PlayerPosition::Impl {
     std::condition_variable wake;
     bool stop = false, done = false;
     ULONGLONG requested = 0;
+    bool Active(ULONGLONG now) const { return requested && now - requested < 3000; }
+    std::uint64_t generation = 0;
     std::wstring title;  // wanted track (window title starts with it)
     // Latest reading.
     bool valid = false;
@@ -127,14 +130,14 @@ struct PlayerPosition::Impl {
         }
         return false;
     }
-    void Sample(const std::wstring& wanted) {
+    void Sample(const std::wstring& wanted, std::uint64_t wantedGeneration) {
         if(wanted!=windowTitle){locateAfter=0;locateFailures=0;}
         if (!window || !IsWindow(window) || wanted != windowTitle) {
             if(GetTickCount64()<locateAfter)return;
             elapsed.Reset(); length.Reset();
             window = FindWindowFor(wanted);
             windowTitle = wanted;
-            if (!window || !Locate(window)) { LocateFailed(); std::lock_guard lock(mutex); valid = false; return; }
+            if (!window || !Locate(window)) { LocateFailed(); std::lock_guard lock(mutex); if (generation == wantedGeneration) valid = false; return; }
             locateAfter=0;locateFailures=0;
         }
         Bstr a, b;
@@ -143,6 +146,7 @@ struct PlayerPosition::Impl {
         if (length && SUCCEEDED(length->get_CurrentName(&b.value))) all = Clock(b.Text());
         const auto tick = GetTickCount64();
         std::lock_guard lock(mutex);
+        if (generation != wantedGeneration || !Active(tick)) return;
         if (now < 0) { valid = false; LocateFailed(); return; }
         // A one-second step happened just now; anything else (first read,
         // seek, new track) leaves the fraction unknown: assume half a second.
@@ -153,38 +157,53 @@ struct PlayerPosition::Impl {
         valid = true;
     }
     void Run() {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        if (FAILED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, IID_IUIAutomation,
-                reinterpret_cast<void**>(uia.Put())))) uia.Reset();
+        if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return;
+        ULONGLONG automationRetryAt = 0;
         for (;;) {
             std::wstring wanted;
-            bool active = false;
+            std::uint64_t wantedGeneration=0;
             {
                 std::unique_lock lock(mutex);
-                wake.wait_for(lock, std::chrono::milliseconds(250), [this] { return stop; });
+                // Let the worker sleep indefinitely when no QQ Music client
+                // needs its fallback. Reactivation requests wake it immediately.
                 if (stop) break;
-                active = GetTickCount64() - requested < 3000;
+                if (!Active(GetTickCount64())) {
+                    valid = false;
+                    seconds = -1;
+                    lock.unlock();
+                    elapsed.Reset(); length.Reset(); uia.Reset();
+                    window = nullptr; windowTitle.clear(); locateAfter=0; locateFailures=0; automationRetryAt=0;
+                    lock.lock();
+                    wake.wait(lock, [this] { return stop || Active(GetTickCount64()); });
+                }
+                if (stop) break;
                 wanted = title;
-                if (!active) valid = false;
+                wantedGeneration = generation;
             }
-            if (!active || !uia) { elapsed.Reset(); length.Reset(); window = nullptr; continue; }
-            try { Sample(wanted); } catch (...) { LocateFailed(); }
+            if (!uia && GetTickCount64() >= automationRetryAt) {
+                if (FAILED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, IID_IUIAutomation,
+                    reinterpret_cast<void**>(uia.Put())))) {
+                    uia.Reset();
+                    automationRetryAt = GetTickCount64() + 5000;
+                }
+            }
+            if (uia) {
+                try { Sample(wanted, wantedGeneration); } catch (...) { LocateFailed(); }
+            }
+            std::unique_lock lock(mutex);
+            // A new track needn't wait for the next 250 ms sample.
+            wake.wait_for(lock, std::chrono::milliseconds(250), [this, wantedGeneration] { return stop || generation != wantedGeneration; });
+            if (stop) break;
         }
         elapsed.Reset(); length.Reset(); uia.Reset();
         CoUninitialize();
     }
 };
 
-PlayerPosition::PlayerPosition() : impl_(std::make_shared<Impl>()) {
-    worker_ = std::thread([state = impl_] {
-        state->Run();
-        std::lock_guard lock(state->mutex);
-        state->done = true;
-        state->wake.notify_all();
-    });
-}
+PlayerPosition::PlayerPosition() : impl_(std::make_shared<Impl>()) {}
 PlayerPosition::~PlayerPosition() {
     std::unique_lock lock(impl_->mutex);
+    if (!worker_.joinable()) return;
     impl_->stop = true;
     impl_->wake.notify_all();
     // A UI Automation call into a hung player must not stall exit.
@@ -197,8 +216,25 @@ std::optional<PlayerPosition::Reading> PlayerPosition::Read(const std::string& a
     if (_stricmp(app.c_str(), "QQMusic.exe") != 0 || title.empty()) return {};
     const auto now = GetTickCount64();
     std::lock_guard lock(impl_->mutex);
+    const bool changed = !impl_->Active(now) || impl_->title != title;
     impl_->requested = now;
-    if (impl_->title != title) { impl_->title = title; impl_->valid = false; impl_->seconds = -1; }
+    if (changed) {
+        ++impl_->generation;
+        impl_->title = title; impl_->valid = false; impl_->seconds = -1;
+    }
+    if (!worker_.joinable()) {
+        // Most players expose a native timeline; allocate the COM worker only
+        // for the supported player that needs a UI Automation fallback.
+        try {
+            worker_ = std::thread([state = impl_] {
+                state->Run();
+                std::lock_guard lock(state->mutex);
+                state->done = true;
+                state->wake.notify_all();
+            });
+        } catch (...) { return {}; }
+    }
+    if (changed) impl_->wake.notify_all();
     if (!impl_->valid || now - impl_->sampledAt > 1500) return {};
     const double fraction = playing ? std::clamp(static_cast<double>(now - impl_->changedAt) / 1000, 0.0, .999) : 0;
     Reading reading{impl_->seconds + fraction, static_cast<double>(impl_->total)};
