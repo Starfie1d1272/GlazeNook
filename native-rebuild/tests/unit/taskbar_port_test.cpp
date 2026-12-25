@@ -5,9 +5,9 @@
 
 namespace {
 HWND tray = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(1));
-HWND desktop = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(2));
+HWND fixtureDesktop = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(2));
 bool responsive = true, disappearOnRead = false;
-DWORD desktopPid = 30;
+DWORD fixtureDesktopPid = 30;
 UINT_PTR shellState = ABS_ALWAYSONTOP;
 unsigned writes = 0;
 bool refuseWrite = false;
@@ -18,10 +18,10 @@ int failures = 0;
 HWND WINAPI TestFindWindow(LPCWSTR name, LPCWSTR) {
     return name && !std::wcscmp(name, L"Shell_TrayWnd") ? tray : nullptr;
 }
-HWND WINAPI TestGetShellWindow() { return desktop; }
-BOOL WINAPI TestIsWindow(HWND window) { return window && (window == tray || window == desktop); }
+HWND WINAPI TestGetShellWindow() { return fixtureDesktop; }
+BOOL WINAPI TestIsWindow(HWND window) { return window && (window == tray || window == fixtureDesktop); }
 DWORD WINAPI TestGetWindowThreadProcessId(HWND window, LPDWORD owner) {
-    if (owner) *owner = window == tray ? 30 : desktopPid;
+    if (owner) *owner = window == tray ? 30 : fixtureDesktopPid;
     return window ? 1 : 0;
 }
 LRESULT WINAPI TestSendMessageTimeout(HWND, UINT, WPARAM, LPARAM, UINT, UINT, PDWORD_PTR) {
@@ -107,15 +107,15 @@ int main() {
           "successful message return does not mask a rejected setting");
     refuseWrite = false;
     const auto previousWrites = writes;
-    desktop = nullptr;
+    fixtureDesktop = nullptr;
     Check(port.ReadAutoHide(hidden) == Error::Discover &&
           port.SetAutoHide(true) == Error::Discover && writes == previousWrites,
           "partial sign-in shell sends no mutation");
-    desktop = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(2));
-    desktopPid = 31;
+    fixtureDesktop = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(2));
+    fixtureDesktopPid = 31;
     Check(port.SetAutoHide(true) == Error::Discover && writes == previousWrites,
           "a desktop and tray from different shell instances cannot be mutated");
-    desktopPid = 30;
+    fixtureDesktopPid = 30;
     responsive = false;
     Check(port.SetAutoHide(true) == Error::Discover && writes == previousWrites,
           "hung Explorer sends no mutation");
