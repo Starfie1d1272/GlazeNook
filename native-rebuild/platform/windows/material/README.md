@@ -105,6 +105,17 @@ mouse clicks. Overlay discs and panels on such a widget keep the frosted shader.
 `lume-material-studio-shader-test` renders the shader on WARP; `--dump <directory>
 [background.bmp]` writes composited bitmaps.
 
+Text-bearing desktop widget scopes share a contrast safeguard for liquid and
+frosted glass. The shader adjusts its sampled, rendered background in linear
+light to support the foreground's light/dark polarity, without replacing user
+ink settings or changing shadow/edge pixels. Bright detail is compressed rather
+than hard-clipped; a dark backdrop is lifted for dark ink. This happens in the
+existing draw, with no extra capture, CPU readback or polling. The WARP fixture
+checks rendered mixed bright/dark pixels with opaque and secondary text. It is
+a contrast safeguard, not a guarantee for every custom low-opacity foreground
+or decorative edge. Dock/Island optics, photo widgets and explicit no-material/
+acrylic choices remain unchanged.
+
 The shared Direct3D immediate context is guarded by `context_mutex.h`: a glass thread
 still answers z-order requests (`GlassRestackMessage`) while it waits for the lock. A
 canvas cut off by a desktop edge is kept during short moves as long as it is no larger

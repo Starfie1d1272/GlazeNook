@@ -67,6 +67,7 @@ struct CountdownSession::Impl{
         filePath(shell.Path().empty()?std::string{}:shell.Path()+".event"),stored(Load(shell.Files(),filePath)){}
     WidgetShellPorts Ports(){
         WidgetShellPorts ports;
+        ports.lightForeground=[this]{return LumeMaterialLightInk(stored.look.color);};
         ports.type="countdown";ports.windowTitle=L"Glimm 倒数日";
         ports.enable=ui::PageCommand::CountdownEnable;ports.disable=ui::PageCommand::CountdownDisable;
         ports.liquid=ui::PageCommand::CountdownLiquidGlass;ports.frosted=ui::PageCommand::CountdownFrostedGlass;ports.none=ui::PageCommand::CountdownMaterialNone;ports.acrylic=ui::PageCommand::CountdownAcrylic;

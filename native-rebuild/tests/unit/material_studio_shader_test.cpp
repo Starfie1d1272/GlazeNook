@@ -1,5 +1,6 @@
 #include "platform/windows/material/materials/liquid-glass-studio.h"
 #include "platform/windows/material/studio-shape.h"
+#include "platform/windows/material/glass_scope.h"
 #include "material-shader-bytecode.h"
 #include <windows.h>
 #include <d3d11.h>
@@ -436,6 +437,56 @@ void FrostedTint(Renderer& renderer){
     const auto light=At(renderer.Render(flat,FrostParameters(1.0f,{},.7f,.6f,1.0f),true),kMiddleX,kMiddleY);
     Expect(light.red>dim.red+20,"brightness lightens the pane: "+Text(dim)+" -> "+Text(light));
 }
+// Exercise finished GPU pixels, including composited secondary text (not a
+// second implementation of the shader formula).
+double RelativeLuminance(double r,double g,double b){
+    const auto linear=[](double x){x/=255.0;return x<=.04045?x/12.92:std::pow((x+.055)/1.055,2.4);};
+    return .2126*linear(r)+.7152*linear(g)+.0722*linear(b);
+}
+double TextContrast(const Pixel& p,bool light,double opacity) {
+    const double ink=light?255:0;
+    const auto composite=[&](unsigned c){return c*(1-opacity)+ink*opacity;};
+    const double background=RelativeLuminance(p.red,p.green,p.blue);
+    const double foreground=RelativeLuminance(composite(p.red),composite(p.green),composite(p.blue));
+    return ((std::max)(foreground,background)+.05)/((std::min)(foreground,background)+.05);
+}
+void WidgetReadability(Renderer& renderer){
+    namespace scope=lume::platform::windows::glass_scope;
+    Expect(scope::TextBearing(scope::ForInstance(scope::TodayTodo,31))&&
+           scope::TextBearing(scope::Clock)&&!scope::TextBearing(scope::Dock)&&
+           !scope::TextBearing(scope::Moments), "text widget instances share the policy; decorative panes do not");
+    Image split(kSize*kSize);
+    for(UINT y=0;y<kSize;++y)for(UINT x=0;x<kSize;++x)
+        split[y*kSize+x]=x<kMiddleX?Pixel{15,15,15,255}:Pixel{255,255,255,255};
+    for(bool frosted:{false,true}){
+        double minLight=21,minDark=21;
+        auto parameters=frosted?FrostParameters(1.0f,{},.7f,.6f,1.0f):Parameters(1.0f);
+        const auto base=renderer.Render(split,parameters,frosted);
+        parameters.readability[2]=1;
+        const auto light=renderer.Render(split,parameters,frosted);
+        parameters.readability[1]=0;
+        const auto dark=renderer.Render(split,parameters,frosted);
+        for(int x:{kLeft+40,kMiddleX,kRight-40}){
+            const auto& a=At(light,x,kMiddleY);const auto& b=At(dark,x,kMiddleY);
+            minLight=(std::min)(minLight,TextContrast(a,true,.65));minDark=(std::min)(minDark,TextContrast(b,false,.65));
+            Expect(a.alpha==255&&TextContrast(a,true,1)>=4.5&&TextContrast(a,true,.65)>=4.5,
+                "rendered bright ink and 65% secondary text contrast "+Text(a));
+            Expect(b.alpha==255&&TextContrast(b,false,1)>=4.5&&TextContrast(b,false,.65)>=4.5,
+                "rendered dark ink and 65% secondary text contrast "+Text(b));
+        }
+        std::cout<<(frosted?"frosted":"liquid")<<" text contrast at 65% opacity: light ink "<<minLight<<", dark ink "<<minDark<<'\n';
+        const auto& rim=At(light,kMiddleX,kTop+1);
+        Expect(Text(rim)==Text(At(base,kMiddleX,kTop+1)),"edge reflection is retained "+Text(rim)+" vs "+Text(At(base,kMiddleX,kTop+1)));
+        Expect(Text(At(light,10,10))==Text(At(base,10,10)),"outside pixels are unchanged");
+        Expect(At(base,kRight-40,kMiddleY).red>At(light,kRight-40,kMiddleY).red,
+            "actual bright texture is dimmed, not merely its theme flag");
+        if(!frosted){
+            Expect(Text(At(light,kLeft+40,kMiddleY))==Text(At(base,kLeft+40,kMiddleY)),
+                "already dark glass retains its transmitted colour");
+        }
+    }
+    Expect(LumeMaterialLightInk(0xffffff)&&!LumeMaterialLightInk(0x202020),"manual ink polarity");
+}
 // A wallpaper of one colour family: a diagonal gradient with soft shapes.
 Image Wallpaper(int kind){
     static const double colours[3][2][3]={{{0.98,0.55,0.12},{0.80,0.30,0.05}},{{0.10,0.62,0.66},{0.03,0.36,0.42}},{{0.30,0.22,0.62},{0.06,0.07,0.22}}};
@@ -545,6 +596,7 @@ int main(int argc,char** argv){
         Controls(renderer);
         OtherOutlines(renderer);
         FrostedTint(renderer);
+        WidgetReadability(renderer);
         if(argc>=3&&std::string(argv[1])=="--dump"){
             Dump(renderer,argv[2]);
             if(argc>=4)DumpOver(renderer,argv[2],argv[3]);

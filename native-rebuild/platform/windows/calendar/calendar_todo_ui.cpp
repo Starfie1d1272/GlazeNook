@@ -119,7 +119,7 @@ struct Surface::MaterialLayer {
         p.frosted=surface.preferences_.MaterialChoice()!=calendar::Material::LiquidGlass;  // Solid uses frosted popups.
         p.opticalProfile=1;p.cornerRadius=8.f;p.studioScope=lume::platform::windows::glass_scope::Calendar;
         const auto rgb=surface.preferences_.TextColor().rgb;
-        p.lightForeground=299*((rgb>>16)&255)+587*((rgb>>8)&255)+114*(rgb&255)>=128000;
+        p.lightForeground=LumeMaterialLightInk(rgb);
         BOOL animation=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animation,0);
         p.reducedMotion=!animation;
         failed=!runtime.Attach(p);

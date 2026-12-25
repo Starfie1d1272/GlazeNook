@@ -44,6 +44,7 @@ struct WidgetShellPorts {
     std::function<void(bool)> visible;
     // Files may be dropped on the widget; they arrive as WM_DROPFILES in event.
     bool dropFiles = false;
+    std::function<bool()> lightForeground;
 };
 class WidgetShell final {
 public:
@@ -126,6 +127,7 @@ private:
             [this] { if (!stopped_ && !applying_) Notify_(); }
         };
         ports.canDropFiles = ports_.dropFiles;
+        ports.lightForeground = ports_.lightForeground;
         ports.contentVisibilityChanged = [this](bool shown) { if (ports_.visible) ports_.visible(shown); };
         ports.event = [this](HWND hwnd, UINT message, WPARAM w, LPARAM l) -> std::optional<LRESULT> {
             return ports_.event ? ports_.event(hwnd, message, w, l) : std::nullopt;

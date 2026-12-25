@@ -62,6 +62,7 @@ struct WidgetWindowPorts {
     // menu when set; choosing it sends WidgetAction::Create.
     std::wstring createLabel={};
     bool supportsNoMaterial=true;
+    std::function<bool()> lightForeground={};
 };
 inline WidgetWindowPorts WithCreate(WidgetWindowPorts ports,std::wstring label){ports.createLabel=std::move(label);return ports;}
 inline WidgetWindowPorts WithGlassScope(WidgetWindowPorts ports,uint32_t scope){ports.glassScope=scope;return ports;}
