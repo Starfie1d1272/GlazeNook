@@ -42,6 +42,7 @@ bool NativeCalendarRuntime::ApplyRollback(const calendar::Preferences& prefs) {
     if(restored.enabled&&rollbackBounds_)*restored.Active()=*rollbackBounds_;
     if(!restored.enabled)window_.Stop();
     if(!window_.Configure(restored,true)|| (restored.enabled&&!window_.Start(true)))return false;
+    window_.RestorePreferredProfile(*prefs.Active());
     appliedBounds_=restored.enabled?std::optional<calendar::Profile>(window_.CurrentBounds()):std::nullopt;
     rollbackBounds_.reset();return true;
 }

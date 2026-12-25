@@ -41,7 +41,9 @@ unsigned EdgeForSizing(WPARAM edge) {
 }
 class MenuGraphics {public:MenuGraphics(){Gdiplus::GdiplusStartupInput input;valid=Gdiplus::GdiplusStartup(&token,&input,nullptr)==Gdiplus::Ok;}~MenuGraphics(){if(valid)Gdiplus::GdiplusShutdown(token);}bool valid=false;private:ULONG_PTR token=0;};
 }
-NativeCalendarWindow::NativeCalendarWindow(HINSTANCE instance,std::function<void(calendar::Action)> handler,std::function<void()> settings,std::function<calendar::Date()> todayProvider):instance_(instance),handler_(std::move(handler)),onOpenSettings_(std::move(settings)),todayProvider_(todayProvider?std::move(todayProvider):Today),model_(todayProvider_()){}
+NativeCalendarWindow::NativeCalendarWindow(HINSTANCE instance,std::function<void(calendar::Action)> handler,std::function<void()> settings,std::function<calendar::Date()> todayProvider,
+    std::function<bool(HMONITOR,MONITORINFO&)> monitorInfo):instance_(instance),handler_(std::move(handler)),onOpenSettings_(std::move(settings)),todayProvider_(todayProvider?std::move(todayProvider):Today),
+    monitorInfo_(std::move(monitorInfo)),model_(todayProvider_()){}
 NativeCalendarWindow::~NativeCalendarWindow(){*alive_=false;Stop();}
 void NativeCalendarWindow::SetWeather(CalendarWeather weather) {
     weather_=std::move(weather);
@@ -109,7 +111,7 @@ bool NativeCalendarWindow::ApplyBounds(bool clamp,const calendar::Profile* bound
     auto profile=bounds?*bounds:*preferences_.Active();
     MONITORINFO i{};i.cbSize=sizeof(i);POINT position{profile.x,profile.y};
     auto monitor=profile.hasPosition?MonitorFromPoint(position,MONITOR_DEFAULTTONEAREST):MonitorFromWindow(window_,MONITOR_DEFAULTTOPRIMARY);
-    const bool fit=(clamp||!profile.hasPosition)&&GetMonitorInfoW(monitor,&i);
+    const bool fit=(clamp||!profile.hasPosition)&&(monitorInfo_?monitorInfo_(monitor,i):GetMonitorInfoW(monitor,&i)!=FALSE);
     if(fit&&!profile.hasPosition) {
         // First placement: the default size shrinks on small displays, and
         // the calendar goes beside the widgets already on the desktop.
@@ -135,6 +137,19 @@ bool NativeCalendarWindow::ApplyBounds(bool clamp,const calendar::Profile* bound
     // DPI setups). Keep the last placement; WM_DPICHANGED refits it later.
     // Failing here stopped the calendar from starting at all.
     return true;
+}
+void NativeCalendarWindow::RefitDisplay() {
+    if(!window_||applying_||stopping_||dragging_||sizing_)return;
+    // Keep the actual adapted frame for failed settings/drag rollback, but
+    // each topology change starts from the user's remembered profile. A
+    // game resolution or temporary RDP session is not a placement action.
+    // First-run placement may still be awaiting its initial save.
+    const auto* preferred=preferences_.Active();
+    const auto fallback=confirmedBounds_;
+    if(ApplyBounds(true,preferred->hasPosition?preferred:(fallback?&*fallback:nullptr))) {
+        confirmedBounds_=CurrentBounds();
+        Paint();
+    }
 }
 bool NativeCalendarWindow::Paint() {
     if(!window_||!renderer_||stopping_)return false;
@@ -453,9 +468,9 @@ LRESULT CALLBACK NativeCalendarWindow::WindowProc(HWND w,UINT message,WPARAM wp,
         if(wp==SPI_SETDESKWALLPAPER&&self->preferences_.MaterialChoice()==calendar::Material::Acrylic)
             InvalidateAcrylicWallpaper();
         // Taskbar resized, moved or set to auto-hide: stay in the new work area.
-        if(wp==SPI_SETWORKAREA){const auto confirmed=self->confirmedBounds_;if(self->ApplyBounds(true,confirmed?&*confirmed:nullptr))self->confirmedBounds_=self->CurrentBounds();}
+        if(wp==SPI_SETWORKAREA)self->RefitDisplay();
         break;
-    case WM_DISPLAYCHANGE:{const auto confirmed=self->confirmedBounds_;if(self->ApplyBounds(true,confirmed?&*confirmed:nullptr))self->confirmedBounds_=self->CurrentBounds();self->RefreshToday();return 0;}
+    case WM_DISPLAYCHANGE:self->RefitDisplay();self->RefreshToday();return 0;
     case WM_DPICHANGED:
         self->dpi_=HIWORD(wp);
         if(lp){self->dpiSuggested_=*reinterpret_cast<RECT*>(lp);self->dpiPending_=true;}
