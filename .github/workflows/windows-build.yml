@@ -93,6 +93,9 @@ jobs:
           "%GLIMM_CMAKE%" --build --preset windows-release --target lume-organizer-icon-host-test lume-window-layer-policy-test lume-control-center-native-test lume-dock-application-layer-test lume-organizer-model-test lume-organizer-session-test || exit /b 1
           '@ | Add-Content $build -Encoding ascii
           }
+          @'
+          "%GLIMM_CMAKE%" --build --preset windows-release --target lume-taskbar-controller-test lume-taskbar-port-test lume-taskbar-visibility-test lume-taskbar-runtime-test || exit /b 1
+          '@ | Add-Content $build -Encoding ascii
           & $build
           exit $LASTEXITCODE
       - name: Check the organizer, Dock, and control center preview fixtures
@@ -117,15 +120,6 @@ jobs:
       - name: Check taskbar ownership and recovery on isolated fixtures
         shell: pwsh
         run: |
-          $build = Join-Path $env:RUNNER_TEMP 'build-taskbar-fixtures.cmd'
-          @'
-          @echo off
-          chcp 65001 >nul
-          call "%GLIMM_VCVARS%" 10.0.26100.0 || exit /b 1
-          "%GLIMM_CMAKE%" --build --preset windows-release --target lume-taskbar-controller-test lume-taskbar-port-test lume-taskbar-visibility-test lume-taskbar-runtime-test || exit /b 1
-          '@ | Set-Content $build -Encoding ascii
-          & $build
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $ctest = Join-Path (Split-Path $env:GLIMM_CMAKE) 'ctest.exe'
           & $ctest --test-dir ../build-artifacts/native-rebuild/release --output-on-failure --no-tests=error -R '^lume-taskbar-(controller|port|visibility|runtime)-test$'
           exit $LASTEXITCODE
