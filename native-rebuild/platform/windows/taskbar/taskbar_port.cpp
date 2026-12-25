@@ -46,6 +46,23 @@ bool Current(const taskbar::Appearance& saved) {
     return Identity(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(saved.window)), current) &&
         taskbar::SameTarget(saved, current);
 }
+// Discover by shell class rather than enumerating the desktop z-order. The
+// primary tray and its secondary siblings can outlive transient enumeration
+// gaps (e.g. while Start is opening). Never read or mutate a stale handle.
+HWND ReadyTray() {
+    const HWND window = FindWindowW(L"Shell_TrayWnd", nullptr);
+    const HWND desktop = GetShellWindow();
+    DWORD trayPid = 0, desktopPid = 0;
+    if (!window || !desktop || !GetWindowThreadProcessId(window, &trayPid) ||
+        !GetWindowThreadProcessId(desktop, &desktopPid) || !trayPid || trayPid != desktopPid)
+        return nullptr;
+    if (!SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 75, nullptr) ||
+        FindWindowW(L"Shell_TrayWnd", nullptr) != window || GetShellWindow() != desktop) return nullptr;
+    return window;
+}
+bool SamePrimary(HWND window) {
+    return window && IsWindow(window) && FindWindowW(L"Shell_TrayWnd", nullptr) == window;
+}
 bool Conflict() {
     DWORD session = 0; ProcessIdToSessionId(GetCurrentProcessId(), &session);
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -152,58 +169,70 @@ WindowsTaskbarPort::~WindowsTaskbarPort() = default;
 Error WindowsTaskbarPort::Acquire(bool transparency, taskbar::Mode& mode) { return impl_->Acquire(transparency, mode); }
 void WindowsTaskbarPort::Release() { impl_->Release(); }
 Error WindowsTaskbarPort::ReadAutoHide(bool& value) {
-    const auto window = FindWindowW(L"Shell_TrayWnd", nullptr);
-    if (!window) return Error::ReadAutoHide;
+    const auto window = ReadyTray();
+    if (!window) return Error::Discover;
     APPBARDATA data{}; data.cbSize = sizeof(data); data.hWnd = window;
-    value = (SHAppBarMessage(ABM_GETSTATE, &data) & ABS_AUTOHIDE) != 0;
+    const auto state = SHAppBarMessage(ABM_GETSTATE, &data);
+    if (!SamePrimary(window)) return Error::Discover;
+    value = (state & ABS_AUTOHIDE) != 0;
     return Error::None;
 }
 Error WindowsTaskbarPort::SetAutoHide(bool value) {
     if (!impl_->paths.allowSystemEffects) return Error::SystemEffectsDisabled;
     if (!impl_->ownership) return Error::Busy;
-    const auto window = FindWindowW(L"Shell_TrayWnd", nullptr);
-    if (!window) return Error::ApplyAutoHide;
+    const auto window = ReadyTray();
+    if (!window) return Error::Discover;
     APPBARDATA data{}; data.cbSize = sizeof(data); data.hWnd = window;
     const auto current = SHAppBarMessage(ABM_GETSTATE, &data);
+    if (!SamePrimary(window)) return Error::Discover;
     data.lParam = static_cast<LPARAM>(value ? current | ABS_AUTOHIDE : current & ~static_cast<UINT_PTR>(ABS_AUTOHIDE));
     SHAppBarMessage(ABM_SETSTATE, &data);
     data.lParam = 0;
     // Windows 11 applies the change asynchronously: an immediate read can still
     // report the old state although the taskbar does change. Wait briefly.
     for (int i = 0; i < 20; ++i) {
-        if (((SHAppBarMessage(ABM_GETSTATE, &data) & ABS_AUTOHIDE) != 0) == value) return Error::None;
+        const auto state = SHAppBarMessage(ABM_GETSTATE, &data);
+        if (!SamePrimary(window)) return Error::Discover;
+        if (((state & ABS_AUTOHIDE) != 0) == value) return Error::None;
         if (impl_->cancel) return Error::Cancelled;
         Sleep(50);
     }
     return Error::ApplyAutoHide;
 }
 Error WindowsTaskbarPort::ReadVisibility(std::vector<taskbar::Visibility>& output) {
-    struct State { std::vector<taskbar::Visibility> found; bool ok = true; } state;
-    EnumWindows([](HWND window, LPARAM data) -> BOOL {
-        auto& state = *reinterpret_cast<State*>(data);
-        wchar_t name[64]{};
-        if (!GetClassNameW(window, name, 64) ||
-            (wcscmp(name, L"Shell_TrayWnd") && wcscmp(name, L"Shell_SecondaryTrayWnd"))) return TRUE;
+    const HWND primary = ReadyTray();
+    if (!primary) return Error::Discover;
+    std::vector<taskbar::Visibility> found;
+    const auto capture = [&](HWND window) {
         taskbar::Visibility original;
-        // A recognized taskbar whose identity cannot be verified is a failure,
-        // not a non-taskbar. Otherwise a denied secondary screen silently drops
-        // out and complete hiding would be reported as successful on all screens.
-        if (!Identity(window, original)) { state.ok = false; return FALSE; }
-        if (!taskbar_visibility::Capture(window, original) || state.found.size() >= taskbar::MaxTaskbars) {
-            state.ok = false; return FALSE;
-        }
-        state.found.push_back(original); return TRUE;
-    }, reinterpret_cast<LPARAM>(&state));
-    if (!state.ok) return Error::ReadVisibility;
-    if (state.found.empty()) return Error::Discover;
-    output = std::move(state.found); return Error::None;
+        if (!Identity(window, original)) return Error::Discover;
+        if (!taskbar_visibility::Capture(window, original)) return IsWindow(window)
+            ? Error::ReadVisibility : Error::Discover;
+        if (found.size() >= taskbar::MaxTaskbars) return Error::ReadVisibility;
+        found.push_back(original);
+        return Error::None;
+    };
+    if (const auto result = capture(primary); result != Error::None) return result;
+    for (HWND after = nullptr;;) {
+        const HWND window = FindWindowExW(nullptr, after, L"Shell_SecondaryTrayWnd", nullptr);
+        if (!window) break;
+        if (window == after) return Error::Discover;
+        if (const auto result = capture(window); result != Error::None) return result;
+        if (found.back().process != found.front().process ||
+            found.back().processCreated != found.front().processCreated) return Error::Discover;
+        after = window;
+    }
+    if (!SamePrimary(primary) || !Current(found.front())) return Error::Discover;
+    output = std::move(found);
+    return Error::None;
 }
 Error WindowsTaskbarPort::Hide(const taskbar::Visibility& original) {
     if (!impl_->paths.allowSystemEffects) return Error::SystemEffectsDisabled;
     if (!impl_->ownership) return Error::Busy;
-    if (!Current(original)) return Error::ApplyVisibility;
-    return taskbar_visibility::Hide(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(original.window)))
-        ? Error::None : Error::ApplyVisibility;
+    if (!Current(original)) return Error::Discover;
+    const auto window = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(original.window));
+    if (taskbar_visibility::Hide(window)) return Error::None;
+    return Current(original) ? Error::ApplyVisibility : Error::Discover;
 }
 taskbar::RestoreResult WindowsTaskbarPort::RestoreVisibility(const taskbar::Visibility& original) {
     if (!impl_->paths.allowSystemEffects || !impl_->ownership) return taskbar::RestoreResult::Failed;
@@ -225,6 +254,7 @@ void WindowsTaskbarPort::RepairHidden() {
 Error WindowsTaskbarPort::ReadClassic(std::vector<taskbar::Appearance>& output) {
     struct State { Composition get; std::vector<taskbar::Appearance> found; Error error = Error::None; } state{impl_->get, {}, Error::None};
     if (!state.get) return Error::ReadAppearance;
+    if (!ReadyTray()) return Error::Discover;
     EnumWindows([](HWND window, LPARAM data) -> BOOL {
         auto& state = *reinterpret_cast<State*>(data); taskbar::Appearance original;
         if (!Identity(window, original)) return TRUE;
@@ -252,7 +282,8 @@ Error WindowsTaskbarPort::ReadClassic(std::vector<taskbar::Appearance>& output) 
 Error WindowsTaskbarPort::MakeTransparent(const taskbar::Appearance& target) {
     if (!impl_->paths.allowSystemEffects) return Error::SystemEffectsDisabled;
     if (!impl_->ownership) return Error::Busy;
-    if (!Current(target) || !impl_->set) return Error::ApplyAppearance;
+    if (!ReadyTray() || !Current(target)) return Error::Discover;
+    if (!impl_->set) return Error::ApplyAppearance;
     // ACCENT_ENABLE_TRANSPARENTGRADIENT uses the zero gradient color only with
     // flag 2; flag 0 falls back to the theme tint (same flags as TranslucentTB).
     Accent accent{2, 2, 0, 0}; Attribute attribute{19, &accent, sizeof(accent)};

@@ -62,7 +62,7 @@ private:
     bool RestoreOwned();
     bool RestoreHiding();
     bool ApplyHiding(const Preferences&);
-    bool ApplyVisibility(bool fullyHidden);
+    bool ApplyVisibility(bool fullyHidden, const std::vector<Visibility>& windows = {});
     bool Fail(Error);
     Preferences Effective() const;
     bool TransparencyRequested() const;

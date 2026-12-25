@@ -5,6 +5,9 @@
 
 namespace {
 HWND tray = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(1));
+HWND desktop = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(2));
+bool responsive = true, disappearOnRead = false;
+DWORD desktopPid = 30;
 UINT_PTR shellState = ABS_ALWAYSONTOP;
 unsigned writes = 0;
 bool refuseWrite = false;
@@ -15,12 +18,24 @@ int failures = 0;
 HWND WINAPI TestFindWindow(LPCWSTR name, LPCWSTR) {
     return name && !std::wcscmp(name, L"Shell_TrayWnd") ? tray : nullptr;
 }
+HWND WINAPI TestGetShellWindow() { return desktop; }
+BOOL WINAPI TestIsWindow(HWND window) { return window && (window == tray || window == desktop); }
+DWORD WINAPI TestGetWindowThreadProcessId(HWND window, LPDWORD owner) {
+    if (owner) *owner = window == tray ? 30 : desktopPid;
+    return window ? 1 : 0;
+}
+LRESULT WINAPI TestSendMessageTimeout(HWND, UINT, WPARAM, LPARAM, UINT, UINT, PDWORD_PTR) {
+    return responsive ? 1 : 0;
+}
 UINT_PTR WINAPI TestAppBarMessage(DWORD message, PAPPBARDATA data) {
     if (!data || data->cbSize != sizeof(APPBARDATA)) {
         validRequests = false;
         return 0;
     }
-    if (message == ABM_GETSTATE) return shellState;
+    if (message == ABM_GETSTATE) {
+        if (disappearOnRead) tray = nullptr;
+        return shellState;
+    }
     if (message == ABM_SETSTATE) {
         ++writes;
         writtenWindow = data->hWnd;
@@ -45,11 +60,19 @@ void Check(bool ok, const char* message) {
 // Compile the production port against an isolated Shell API boundary. No
 // message in this test reaches Explorer; no transparency core is launched.
 #define FindWindowW TestFindWindow
+#define GetShellWindow TestGetShellWindow
+#define IsWindow TestIsWindow
+#define GetWindowThreadProcessId TestGetWindowThreadProcessId
+#define SendMessageTimeoutW TestSendMessageTimeout
 #define SHAppBarMessage TestAppBarMessage
 #define CreateMutexW TestCreateMutex
 #include "platform/windows/taskbar/taskbar_port.cpp"
 #undef CreateMutexW
 #undef SHAppBarMessage
+#undef SendMessageTimeoutW
+#undef GetWindowThreadProcessId
+#undef IsWindow
+#undef GetShellWindow
 #undef FindWindowW
 
 int main() {
@@ -83,11 +106,29 @@ int main() {
     Check(port.SetAutoHide(true) == Error::ApplyAutoHide && shellState == ABS_ALWAYSONTOP,
           "successful message return does not mask a rejected setting");
     refuseWrite = false;
-    tray = nullptr;
     const auto previousWrites = writes;
-    Check(port.ReadAutoHide(hidden) == Error::ReadAutoHide,
-          "missing Explorer taskbar fails the read");
-    Check(port.SetAutoHide(true) == Error::ApplyAutoHide && writes == previousWrites,
+    desktop = nullptr;
+    Check(port.ReadAutoHide(hidden) == Error::Discover &&
+          port.SetAutoHide(true) == Error::Discover && writes == previousWrites,
+          "partial sign-in shell sends no mutation");
+    desktop = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(2));
+    desktopPid = 31;
+    Check(port.SetAutoHide(true) == Error::Discover && writes == previousWrites,
+          "a desktop and tray from different shell instances cannot be mutated");
+    desktopPid = 30;
+    responsive = false;
+    Check(port.SetAutoHide(true) == Error::Discover && writes == previousWrites,
+          "hung Explorer sends no mutation");
+    responsive = true;
+    disappearOnRead = true;
+    hidden = true;
+    Check(port.ReadAutoHide(hidden) == Error::Discover && hidden,
+          "a disappearing taskbar cannot replace a previously known state");
+    tray = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(1));
+    Check(port.SetAutoHide(true) == Error::Discover && writes == previousWrites,
+          "taskbar replaced between query and write sends no mutation");
+    disappearOnRead = false;
+    Check(port.SetAutoHide(true) == Error::Discover && writes == previousWrites,
           "missing Explorer taskbar sends no mutation");
     Check(validRequests, "all appbar requests specify their structure size");
     TaskbarPaths disabled{};

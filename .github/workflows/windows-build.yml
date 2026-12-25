@@ -114,6 +114,21 @@ jobs:
         run: |
           & ../build-artifacts/native-rebuild/release/lume-organizer-session-test.exe --return-organizer-drop
           exit $LASTEXITCODE
+      - name: Check taskbar ownership and recovery on isolated fixtures
+        shell: pwsh
+        run: |
+          $build = Join-Path $env:RUNNER_TEMP 'build-taskbar-fixtures.cmd'
+          @'
+          @echo off
+          chcp 65001 >nul
+          call "%GLIMM_VCVARS%" 10.0.26100.0 || exit /b 1
+          "%GLIMM_CMAKE%" --build --preset windows-release --target lume-taskbar-controller-test lume-taskbar-port-test lume-taskbar-visibility-test lume-taskbar-runtime-test || exit /b 1
+          '@ | Set-Content $build -Encoding ascii
+          & $build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ctest = Join-Path (Split-Path $env:GLIMM_CMAKE) 'ctest.exe'
+          & $ctest --test-dir ../build-artifacts/native-rebuild/release --output-on-failure --no-tests=error -R '^lume-taskbar-(controller|port|visibility|runtime)-test$'
+          exit $LASTEXITCODE
       - name: Stage Windows preview
         shell: pwsh
         run: |

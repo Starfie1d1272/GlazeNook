@@ -33,6 +33,7 @@ public:
     bool autoHide = false, core = false, failRestore = false, failStart = false;
     bool fullyHidden = false, failAutoHideEnableAfterWrite = false;
     std::uint64_t failHideWindow = 0;
+    Error hideError = Error::ApplyVisibility;
     std::vector<Visibility> visibility;
     Mode mode = Mode::Classic;
     Error acquireError = Error::None, transparencyAcquireError = Error::None;
@@ -59,7 +60,7 @@ public:
         bool found = false;
         for (const auto& item : before.hiddenTaskbars) if (SameTarget(item, value)) found = true;
         Check(found, "visibility is durable before hiding any taskbar");
-        if (value.window == failHideWindow) return Error::ApplyVisibility;
+        if (value.window == failHideWindow) return hideError;
         fullyHidden = true; return Error::None;
     }
     RestoreResult RestoreVisibility(const Visibility&) override {
@@ -120,10 +121,30 @@ int main() {
         hidden.fullyHidden = false;
         Check(c.Tick() && hidden.fullyHidden && c.Journal().hiddenTaskbars[0].visible,
               "Explorer reveal is suppressed without overwriting original visibility");
+        const auto originalWindows = hidden.visibility;
+        hidden.visibility.clear();
+        const auto ownedWrites = hidden.writes;
+        Check(!c.Tick() && c.Snapshot().error == Error::Discover && hidden.autoHide &&
+              c.Journal().ownsAutoHide && c.Journal().hiddenTaskbars.size() == 2 &&
+              hidden.writes == ownedWrites,
+              "an empty discovery during Start retains ownership and never toggles native auto-hide");
+        hidden.visibility = originalWindows;
+        hidden.failHideWindow = second.window; hidden.hideError = Error::Discover;
+        Check(!c.Tick() && hidden.autoHide && c.Journal().ownsAutoHide &&
+              hidden.writes == ownedWrites && c.Journal().hiddenTaskbars.size() == 2,
+              "a disappearing window between discovery and hide retains the original journal");
+        hidden.failHideWindow = 0; hidden.hideError = Error::ApplyVisibility;
+        Check(c.Tick() && hidden.fullyHidden && hidden.writes == ownedWrites &&
+              c.Journal().hiddenTaskbars.size() == 2,
+              "reappearance resumes hiding without another auto-hide write");
+        // A replacement Explorer may reset its auto-hide setting. It is not a
+        // user override of the old Explorer and must retain its saved baseline.
+        hidden.autoHide = false;
         hidden.visibility[0].processCreated = 31;
         hidden.visibility.erase(hidden.visibility.begin() + 1);
-        Check(c.Tick() && c.Journal().hiddenTaskbars.size() == 1 &&
-              c.Journal().hiddenTaskbars[0].processCreated == 31, "Explorer restart and display removal retire obsolete identities");
+        Check(c.Tick() && hidden.autoHide && c.Journal().ownsAutoHide && !c.Journal().originalAutoHide &&
+              c.Journal().hiddenTaskbars.size() == 1 && c.Journal().hiddenTaskbars[0].processCreated == 31,
+              "Explorer restart and display removal retire obsolete identities without losing the original preference");
         p.hideBehavior = HideBehavior::AutoHide;
         Check(c.Apply(p) && !hidden.fullyHidden && hidden.autoHide && c.Journal().hiddenTaskbars.empty() &&
               c.Snapshot().transparencyRequested && hidden.core && hidden.starts == 1,

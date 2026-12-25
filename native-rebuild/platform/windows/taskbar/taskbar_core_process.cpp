@@ -193,7 +193,13 @@ bool TaskbarXamlReady() {
     const auto get = ntdll ? reinterpret_cast<RtlGetVersionFn>(GetProcAddress(ntdll, "RtlGetVersion")) : nullptr;
     if (!get || get(&version) != 0 || version.dwBuildNumber < 22000) return true;
     const auto tray = FindWindowW(L"Shell_TrayWnd", nullptr);
-    return tray && FindWindowExW(tray, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
+    const auto desktop = GetShellWindow();
+    DWORD trayPid = 0, desktopPid = 0;
+    if (!tray || !desktop || !GetWindowThreadProcessId(tray, &trayPid) ||
+        !GetWindowThreadProcessId(desktop, &desktopPid) || !trayPid || trayPid != desktopPid) return false;
+    return FindWindowExW(tray, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr) &&
+        SendMessageTimeoutW(tray, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 75, nullptr) &&
+        FindWindowW(L"Shell_TrayWnd", nullptr) == tray && GetShellWindow() == desktop;
 }
 }
 struct TaskbarCoreProcess::Impl {
@@ -315,16 +321,24 @@ struct TaskbarCoreProcess::Impl {
         Close();
         reportedFailure = Error::None;
         if (!recovery && cancel) return Error::Cancelled;
-        // Give Explorer's XAML taskbar time to appear rather than letting the
-        // core fail on it; past the limit the core still starts and retries.
-        for (const auto until = GetTickCount64() + timings.xamlWaitMs; !TaskbarXamlReady() && GetTickCount64() < until;) {
-            if (!recovery && cancel) return Error::Cancelled;
-            Sleep(100);
-        }
-        if (!TaskbarXamlReady()) diag::Log("taskbar", "taskbar XAML not ready after wait; starting core anyway");
         TaskbarCoreLaunch launch;
         const auto prepared = prepare ? prepare(recovery, launch) : Error::MissingPayload;
         if (prepared != Error::None) return prepared;
+        // Framework or payload preparation may span an Explorer restart.
+        // Check readiness after preparation and never launch the real XAML
+        // hook against a partial shell even if waiting timed out. Isolated
+        // process fixtures use an empty diagnostics path and no shell hook.
+        if (!launch.diagnosticsFile.empty()) {
+            const auto until = GetTickCount64() + timings.xamlWaitMs;
+            while (!(api.shellReady ? api.shellReady() : TaskbarXamlReady())) {
+                if (!recovery && cancel) return Error::Cancelled;
+                if (GetTickCount64() >= until) {
+                    diag::Log("taskbar", "taskbar XAML not ready; deferred core launch");
+                    return Error::Discover;
+                }
+                Sleep(100);
+            }
+        }
         diagnosticsFile = launch.diagnosticsFile;
         launchExplorerPid = CurrentExplorerPid();
         job = api.createJob(nullptr, nullptr);
