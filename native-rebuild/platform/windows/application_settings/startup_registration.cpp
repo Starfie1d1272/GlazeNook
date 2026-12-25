@@ -10,27 +10,26 @@ using namespace application_settings;
 constexpr wchar_t RunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr auto& RunValue = product::StableName;
 constexpr DWORD MaxBytes = 65536;
+constexpr wchar_t ApprovedKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
 struct RegistryKey {
     HKEY value = nullptr;
     ~RegistryKey() { if (value) RegCloseKey(value); }
 };
 class StartupRegistration final : public IStartupRegistration {
 public:
-    StartupRegistration(bool verification, StartupTaskHooks task)
+    StartupRegistration(bool verification, RetireLegacyTask retire)
         : verification_(verification), executable_(verification ? L"" : ApplicationSettingsExecutablePath()),
-          task_(std::move(task)) {}
+          retire_(std::move(retire)) {}
     bool Read(StartupEntry& entry) override {
         entry = {};
         if (verification_) return true;
         RegistryKey key;
         const auto opened = RegOpenKeyExW(HKEY_CURRENT_USER, RunKey, 0,
                                           KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key.value);
-        if (opened == ERROR_FILE_NOT_FOUND) { SyncTask(entry); return true; }
+        if (opened == ERROR_FILE_NOT_FOUND) { RetireTask(); return true; }
         if (opened != ERROR_SUCCESS) return false;
-        if (!ReadValue(key.value, entry)) return false;
-        // Each launch reads the setting: bring the logon task in line with it,
-        // which also adds the task for installs upgraded from Run-key only.
-        SyncTask(entry);
+        if (!ReadValue(key.value, entry) || !ReadApproval(entry)) return false;
+        RetireTask();
         return true;
     }
     bool Write(const StartupEntry& entry) override {
@@ -39,34 +38,67 @@ public:
         if (!entry.exists) {
             const auto opened = RegOpenKeyExW(HKEY_CURRENT_USER, RunKey, 0,
                                               KEY_QUERY_VALUE | KEY_SET_VALUE | KEY_WOW64_64KEY, &key.value);
-            if (opened == ERROR_FILE_NOT_FOUND) { SyncTask(entry); return true; }
+            if (opened == ERROR_FILE_NOT_FOUND) { RetireTask(); return true; }
             if (opened != ERROR_SUCCESS) return false;
         } else if (RegCreateKeyExW(HKEY_CURRENT_USER, RunKey, 0, nullptr, REG_OPTION_NON_VOLATILE,
                                   KEY_QUERY_VALUE | KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr,
                                   &key.value, nullptr) != ERROR_SUCCESS) return false;
         StartupEntry previous;
         // 写入和回滚共用归属检查，不能因服务层先前读到旧值就覆盖后来出现的其他程序。
-        if (!ReadValue(key.value, previous) || !Owned(previous)) return false;
-        if (SameStartupEntry(previous, entry)) { SyncTask(entry); return true; }
+        if (!ReadValue(key.value, previous) || !ReadApproval(previous) || !Owned(previous)) return false;
+        if (SameStartupEntry(previous, entry)) { RetireTask(); return true; }
         if (!entry.exists) {
             const auto deleted = RegDeleteValueW(key.value, RunValue);
             const bool ok = deleted == ERROR_SUCCESS || deleted == ERROR_FILE_NOT_FOUND;
-            if (ok) SyncTask(entry);
+            if (ok) RetireTask();
             return ok;
         }
         const bool ok = RegSetValueExW(key.value, RunValue, 0, entry.type, entry.bytes.data(),
                                        static_cast<DWORD>(entry.bytes.size())) == ERROR_SUCCESS;
-        if (ok) SyncTask(entry);
-        return ok;
+        if (!ok) return false;
+        // If Windows disabled our entry, enabling the setting explicitly must
+        // also enable it in Startup Apps. Preserve the rest of its binary
+        // value. Approval belongs only to this application's named Run entry.
+        if (previous.disabledByUser != entry.disabledByUser && !WriteApproval(entry.disabledByUser))
+            return false;
+        if (!previous.exists && !entry.disabledByUser && !WriteApproval(false)) return false;
+        RetireTask();
+        return true;
     }
 private:
-    // Best effort: the Run entry stays the setting; a task failure changes nothing.
-    void SyncTask(const StartupEntry& entry) const {
-        if (verification_ || !task_.ensure || !task_.remove) return;
-        const bool current = ClassifyStartupEntry(entry, executable_) == StartupEntryKind::Current;
-        const bool disabled = task_.disabledByUser && task_.disabledByUser();
-        if (current && !disabled) task_.ensure(executable_, L"--tray-only");
-        else task_.remove();
+    static bool ReadApproval(StartupEntry& entry) {
+        if (!entry.exists) return true;
+        RegistryKey key;
+        const auto opened = RegOpenKeyExW(HKEY_CURRENT_USER, ApprovedKey, 0, KEY_QUERY_VALUE, &key.value);
+        if (opened == ERROR_FILE_NOT_FOUND) return true;
+        if (opened != ERROR_SUCCESS) return false;
+        BYTE bytes[16]{};
+        DWORD size = sizeof(bytes), type = 0;
+        const auto result = RegQueryValueExW(key.value, RunValue, nullptr, &type, bytes, &size);
+        if (result == ERROR_FILE_NOT_FOUND) return true;
+        if (result != ERROR_SUCCESS || type != REG_BINARY || size == 0) return false;
+        entry.disabledByUser = (bytes[0] & 1) != 0;
+        return true;
+    }
+    static bool WriteApproval(bool disabled) {
+        RegistryKey key;
+        const auto opened = RegOpenKeyExW(HKEY_CURRENT_USER, ApprovedKey, 0,
+                                         KEY_QUERY_VALUE | KEY_SET_VALUE, &key.value);
+        if (opened == ERROR_FILE_NOT_FOUND) return !disabled;
+        if (opened != ERROR_SUCCESS) return false;
+        BYTE bytes[16]{};
+        DWORD size = sizeof(bytes), type = 0;
+        const auto result = RegQueryValueExW(key.value, RunValue, nullptr, &type, bytes, &size);
+        if (result == ERROR_FILE_NOT_FOUND) return !disabled;
+        if (result != ERROR_SUCCESS || type != REG_BINARY || size == 0) return false;
+        if (((bytes[0] & 1) != 0) == disabled) return true;
+        bytes[0] = static_cast<BYTE>((bytes[0] & ~1) | (disabled ? 1 : 0));
+        return RegSetValueExW(key.value, RunValue, 0, REG_BINARY, bytes, size) == ERROR_SUCCESS;
+    }
+    // Single native Run entry; old versions also created a logon task.
+    // Retire that duplicate once per process, retrying only on failure.
+    void RetireTask() {
+        if (!retired_ && retire_) retired_ = retire_();
     }
     bool Owned(const StartupEntry& entry) const {
         if (!StartupCommand(executable_)) return false;
@@ -89,15 +121,12 @@ private:
     }
     bool verification_ = false;
     std::wstring executable_;
-    StartupTaskHooks task_;
+    RetireLegacyTask retire_;
 };
 }
-StartupTaskHooks SystemStartupTaskHooks() {
-    return {EnsureStartupTask, RemoveStartupTask, RunEntryDisabledByUser};
-}
 std::shared_ptr<application_settings::IStartupRegistration> CreateApplicationStartupRegistration(
-    bool verification, StartupTaskHooks task) {
-    return std::make_shared<StartupRegistration>(verification, std::move(task));
+    bool verification, RetireLegacyTask retire) {
+    return std::make_shared<StartupRegistration>(verification, std::move(retire));
 }
 std::wstring ApplicationSettingsExecutablePath() {
     for (DWORD size = 512; size <= 32768; size *= 2) {

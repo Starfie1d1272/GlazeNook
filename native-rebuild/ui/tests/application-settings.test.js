@@ -79,8 +79,14 @@ test('便携预览版从主窗口打开关于和问题反馈', {
     const logo=about.locator('.application-settings__logo img');
     assert.equal(await logo.getAttribute('src'),'assets/glimm.svg');
     await logo.evaluate(img=>img.decode());
+    const releases=about.locator('[data-support-action="open-releases"]');
+    assert.equal(await releases.getAttribute('href'),'https://github.com/Starfie1d1272/Glimm/releases');
+    await releases.click();
+    assert.ok(await page.evaluate(()=>commands.some(c=>c.scope==='diagnostic-report'&&c.action==='open-releases')));
     await about.locator('[data-settings-legal]').click();
     assert.match(await about.innerText(),/AGPL-3\.0/);
+    await page.locator('button[data-settings-section="general"]').click();
+    assert.ok(await page.locator('[data-setting="autostart"]').isVisible());
     await page.locator('button[data-settings-section="support"]').click();
     const link=page.locator('[data-support-action="open-help"]');
     assert.equal(await link.getAttribute('href'),'https://github.com/Starfie1d1272/Glimm/issues');

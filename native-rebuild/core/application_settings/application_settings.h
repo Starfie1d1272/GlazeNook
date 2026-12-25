@@ -41,7 +41,7 @@ struct Preferences {
     // Read-only migration compatibility for code that still inspects old snapshots.
     // It is never emitted in the current settings format or sent to the UI.
     bool balancedMode = true;
-    bool autostart = true;
+    bool autostart = false;
     // Empty follows the installation folder; a value overrides the wallpaper
     // library root for future downloads (read at start-up).
     std::string wallpaperDirectory;
@@ -78,6 +78,8 @@ struct StartupEntry {
     bool exists = false;
     std::uint32_t type = 0;
     std::vector<std::uint8_t> bytes;
+    // Windows Startup Apps can disable a registered Run entry without removing it.
+    bool disabledByUser = false;
 };
 class IStartupRegistration {
 public:
@@ -203,7 +205,7 @@ private:
     std::string operationError_;
     std::string performanceRuntimeError_;
     std::string startupRuntimeError_;
-    bool autostartIntent_ = true;
+    bool autostartIntent_ = false;
     bool initializeAutostart_ = false;
     bool restoreStartup_ = true;
     bool restored_ = false;

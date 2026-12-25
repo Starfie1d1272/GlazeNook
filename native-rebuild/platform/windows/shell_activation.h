@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace lume::platform::windows {
-enum class ShellLaunchKind { Interactive, TrayOnly, LoginCallback, Invalid };
+enum class ShellLaunchKind { Interactive, TrayOnly, LoginCallback, Invalid, PrepareUninstall };
 struct ShellLaunch {
     ShellLaunchKind kind = ShellLaunchKind::Invalid;
     std::wstring callback;

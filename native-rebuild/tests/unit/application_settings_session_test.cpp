@@ -144,9 +144,9 @@ void VerifyDefaultAutostartBoundary() {
             Check(startup->writes == 0 && file->value.status == ReadStatus::Missing &&
                   !session.Preferences().autostart, "验证模式即使注入可写端口也不尝试默认注册");
         } else {
-            Check(startup->writes == 1 && session.Preferences().autostart &&
-                  DecodePreferences(file->value.bytes).preferences.autostart,
-                  "正常会话首次恢复真实开启并持久化默认值");
+            Check(startup->writes == 0 && !session.Preferences().autostart &&
+                  file->value.status == ReadStatus::Missing,
+                  "normal session startup is opt-in and leaves fresh profile untouched");
         }
         session.JoinShutdown();
     }

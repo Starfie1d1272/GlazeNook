@@ -33,7 +33,7 @@ try {
   assert.deepEqual([...host.querySelectorAll('button[data-settings-section]')].map(e=>e.dataset.settingsSection),
     ['general','user','support','about'],'开机启动不再占用独立导航项');
   assert.equal(host.firstElementChild.dataset.settingsSection,'general');
-  assert.equal(find('[data-setting="autostart"]').checked,true,'新用户自启默认展示开启');
+  assert.equal(find('[data-setting="autostart"]').checked,false,'新用户自启默认关闭');
   assert.equal(find('[data-setting="autostart"]').disabled,true,'真实系统确认前不能操作自启');
   controller.show('performance');
   const root=host.firstElementChild,fullscreenBehavior=find('[data-performance-setting="fullscreenBehavior"]');
