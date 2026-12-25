@@ -73,6 +73,8 @@ struct SystemMediaSession::Impl {
     bool stop = false, done = false;
     // Queries run only while the island asks for snapshots (it is enabled).
     ULONGLONG requested = 0;
+    bool Active(ULONGLONG now) const { return requested && now - requested < 3000; }
+    std::uint64_t demandGeneration = 0;
     ULONGLONG latestAt = 0;  // when latest was read
 
     void Run() {
@@ -84,13 +86,31 @@ struct SystemMediaSession::Impl {
             std::string artwork;
             for (;;) {
                 std::deque<Request> pending;
+                std::uint64_t readingGeneration = 0;
                 {
                     std::unique_lock lock(mutex);
-                    const auto interval = GetTickCount64() < fastUntil ? std::chrono::milliseconds(100) : std::chrono::milliseconds(1000);
-                    wake.wait_for(lock, interval, [this] { return stop || !controls.empty(); });
+                    if (stop) break;
+                    if (controls.empty() && !Active(GetTickCount64())) {
+                        latest.reset();
+                        playbackIntent.Observe(std::nullopt, false, GetTickCount64());
+                        // No visible consumer: release potentially large artwork
+                        // and apartment-bound media objects outside the UI lock.
+                        lock.unlock();
+                        session = nullptr; manager = nullptr;
+                        artworkKey.clear(); std::string{}.swap(artwork);
+                        lock.lock();
+                        wake.wait(lock, [this] { return stop || !controls.empty() || Active(GetTickCount64()); });
+                    } else {
+                        const auto interval = GetTickCount64() < fastUntil ? std::chrono::milliseconds(100) : std::chrono::milliseconds(1000);
+                        const auto waitGeneration = demandGeneration;
+                        wake.wait_for(lock, interval, [this, waitGeneration] {
+                            return stop || !controls.empty() || demandGeneration != waitGeneration;
+                        });
+                    }
                     if (stop) break;
                     pending.swap(controls);
-                    if (pending.empty() && GetTickCount64() - requested > 3000) { latest.reset(); continue; }
+                    if (pending.empty() && !Active(GetTickCount64())) continue;
+                    readingGeneration = demandGeneration;
                 }
                 try {
                     if (!manager) manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
@@ -113,8 +133,10 @@ struct SystemMediaSession::Impl {
                     if (!pending.empty()) { std::lock_guard lock(mutex); fastUntil = GetTickCount64() + 1500; }
                     auto media = Read(session, artworkKey, artwork);
                     std::lock_guard lock(mutex);
+                    const auto now = GetTickCount64();
+                    if (readingGeneration != demandGeneration || !Active(now)) continue;
                     latest = std::move(media);
-                    latestAt = GetTickCount64();
+                    latestAt = now;
                     const auto target = latest && latest->available
                         ? std::optional<ExternalMediaTarget>(Target(*latest)) : std::nullopt;
                     playbackIntent.Observe(target, latest && latest->playing, latestAt);
@@ -216,7 +238,14 @@ SystemMediaSession::~SystemMediaSession() {
 }
 std::optional<dynamic_island::Media> SystemMediaSession::Snapshot() {
     std::lock_guard lock(impl_->mutex);
-    impl_->requested = GetTickCount64();
+    const auto now = GetTickCount64();
+    const bool reactivated = !impl_->Active(now);
+    impl_->requested = now;
+    if (reactivated) {
+        ++impl_->demandGeneration;
+        impl_->latest.reset();  // Never resurrect a pre-suspend/idle snapshot.
+        impl_->wake.notify_all();
+    }
     auto media = impl_->latest;
     const auto target = media && media->available
         ? std::optional<ExternalMediaTarget>(Impl::Target(*media)) : std::nullopt;
