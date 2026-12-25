@@ -161,6 +161,17 @@ std::wstring DeviceId(IMMDevice* device) {
     CoTaskMemFree(id);
     return out;
 }
+void ReadVolume(State& state) {
+    if (const auto endpoint = Endpoint()) {
+        float level = 0;
+        BOOL muted = FALSE;
+        if (SUCCEEDED(endpoint->GetMasterVolumeLevelScalar(&level)) && SUCCEEDED(endpoint->GetMute(&muted))) {
+            state.audioAvailable = true;
+            state.volume = static_cast<int>(std::lround(level * 100));
+            state.muted = muted != FALSE;
+        }
+    }
+}
 void ReadAudio(State& state) {
     const auto devices = Devices();
     if (!devices) return;
@@ -179,15 +190,7 @@ void ReadAudio(State& state) {
                 state.outputs.push_back({DeviceId(device.get()), name.pwszVal});
             PropVariantClear(&name);
         }
-    if (const auto endpoint = Endpoint()) {
-        float level = 0;
-        BOOL muted = FALSE;
-        if (SUCCEEDED(endpoint->GetMasterVolumeLevelScalar(&level)) && SUCCEEDED(endpoint->GetMute(&muted))) {
-            state.audioAvailable = true;
-            state.volume = static_cast<int>(std::lround(level * 100));
-            state.muted = muted != FALSE;
-        }
-    }
+    ReadVolume(state);
 }
 
 // --- brightness -------------------------------------------------------------
@@ -595,6 +598,14 @@ bool PositionOverflow(HWND tray, HWND overflow, POINT anchor, TrayPlacement plac
     }
     return false;
 }
+void ReadBattery(State& state) {
+    SYSTEM_POWER_STATUS power{};
+    if (GetSystemPowerStatus(&power) && power.BatteryLifePercent != 255 && !(power.BatteryFlag & 128)) {
+        state.batteryAvailable = true;
+        state.battery = power.BatteryLifePercent;
+        state.charging = (power.BatteryFlag & BATTERY_FLAG_CHARGING) || power.ACLineStatus == 1;
+    }
+}
 }  // namespace
 
 State Read(const std::wstring& display, bool readBrightness) {
@@ -631,18 +642,20 @@ State Read(const std::wstring& display, bool readBrightness) {
         state.display = chosen.device;
         state.brightness = chosen.level;
     }
-    SYSTEM_POWER_STATUS power{};
-    if (GetSystemPowerStatus(&power) && power.BatteryLifePercent != 255 && !(power.BatteryFlag & 128)) {
-        state.batteryAvailable = true;
-        state.battery = power.BatteryLifePercent;
-        state.charging = (power.BatteryFlag & BATTERY_FLAG_CHARGING) || power.ACLineStatus == 1;
-    }
+    ReadBattery(state);
     // Checked on every read and cheaply: the taskbar exists. Finding the
     // overflow button (UI Automation, slow, and not ready while Explorer
     // starts) waits for the click, so the row never appears late.
     return state;
 }
 
+State ReadStatus() {
+    State state;
+    ReadAdapters(state);
+    ReadVolume(state);
+    ReadBattery(state);
+    return state;
+}
 bool SetRadio(bool wifi, bool on) {
     bool ok = false;
     for (auto& radio : AllRadios())
