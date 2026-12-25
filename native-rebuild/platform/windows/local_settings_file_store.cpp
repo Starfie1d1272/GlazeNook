@@ -265,6 +265,12 @@ std::string GetWallpaperRootPathFor(const std::wstring& programFolder, const std
 std::string GetUserDataRootPath() {
     return Utf8Path(DataRootWide());
 }
+std::string GetRecordedDataRootForUninstall() {
+    const fs::path configured = ReadRegistry(DataValue);
+    if (!configured.empty()) return configured.is_absolute() ? Utf8Path(configured) : std::string{};
+    const auto legacy = LegacyDataRoot();
+    return legacy.empty() ? std::string{} : Utf8Path(legacy);
+}
 namespace {
 bool Under(const fs::path& child, const fs::path& parent) {
     auto part = child.begin();

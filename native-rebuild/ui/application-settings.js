@@ -32,7 +32,7 @@ const text={
     perDisplay:'每个屏幕分别判断',allDisplays:'任一屏幕触发时暂停全部屏幕',
     algorithmForeground:'前台应用',algorithmAll:'所有应用',algorithmGrid:'Grid 网格',
     performanceDescription:'设置动态壁纸在全屏应用、系统电源状态和不同屏幕下的播放策略。',
-    autostartLabel:'开机时自动启动 Glimm',
+    autostartLabel:'登录时自动启动 Glimm',
     dataFolder:'用户数据目录',dataFolderDescription:'更改后，完全退出 Glimm 再启动即可迁移设置、待办等数据。',
     dataFolderPending:'完全退出 Glimm 再启动后，设置、待办等数据将迁移到：{path}',
     dataFolderCancel:'重新选择当前目录可取消迁移。',
@@ -44,7 +44,7 @@ const text={
     'data-move':'数据迁移失败，仍在使用原目录。请重新选择文件夹。',
     wallpaperFolder:'本地壁纸目录',wallpaperFolderDescription:'本地导入的图片保存在这里。',
     changeFolder:'更改…',
-    autostartDescription:'登录 Windows 后自动启动 Glimm。',version:'版本',preview:'预览版',checkUpdate:'检查更新',
+    autostartDescription:'登录 Windows 后自动启动 Glimm。',version:'版本',preview:'预览版',checkUpdate:'检查更新',releasePage:'查看版本发布',
     downloadUpdate:'下载并安装',installUpdate:'立即安装',loading:'正在读取设置...',saving:'正在保存...',
     checking:'正在检查更新...',current:'已是最新版本',available:'发现兼容的新版本',incompatible:'此更新与当前版本不兼容，不能直接安装。',
     downloading:'正在下载更新',ready:'更新已下载，可以安装',installing:'正在启动安装程序...',error:'检查或更新失败，请重试。',
@@ -98,7 +98,7 @@ const text={
     'data-move':'The move failed. Glimm is still using the original folder. Please choose a folder again.',
     wallpaperFolder:'Wallpaper folder',wallpaperFolderDescription:'Imported local images are stored here.',
     changeFolder:'Change…',
-    autostartDescription:'Start Glimm automatically when you sign in to Windows.',version:'Version',preview:'Preview',checkUpdate:'Check for updates',
+    autostartDescription:'Start Glimm automatically when you sign in to Windows.',version:'Version',preview:'Preview',checkUpdate:'Check for updates',releasePage:'View releases',
     downloadUpdate:'Download and install',installUpdate:'Install now',loading:'Loading settings...',saving:'Saving...',
     checking:'Checking for updates...',current:'You are up to date',available:'A compatible update is available',
     incompatible:'This update is incompatible and cannot be installed directly.',downloading:'Downloading update',
@@ -180,7 +180,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <div class="application-settings__body"><div class="application-settings__panel" data-settings-panel="general">
     <div class="application-settings__fields"><label class="application-settings__field"><span class="application-settings__label" data-settings-text="language"></span>
     <select data-setting="language"><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option></select></label>
-    <div class="application-settings__field"${localPreview?" hidden":""}><label class="application-settings__switch-row"><span class="application-settings__label" data-settings-text="autostartLabel"></span>
+    <div class="application-settings__field"><label class="application-settings__switch-row"><span class="application-settings__label" data-settings-text="autostartLabel"></span>
     <input type="checkbox" role="switch" data-setting="autostart"></label></div>
     <div class="application-settings__field"${localPreview?" hidden":""}><label class="application-settings__switch-row"><span class="application-settings__label" data-settings-text="updateReminders"></span>
     <input type="checkbox" role="switch" data-setting="updateReminders"></label></div>
@@ -244,6 +244,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <div class="application-settings__panel application-settings__about" data-settings-panel="about" hidden>
     <div class="application-settings__brand"><div class="application-settings__logo"><img src="assets/glimm.svg" alt="" width="40" height="40"></div><div class="application-settings__brand-name">Glimm</div>
     <div class="application-settings__version"><span data-settings-text="${localPreview?"preview":"version"}"></span>${localPreview?"":" 1.1.7"}</div>
+    ${localPreview?'<a href="https://github.com/Starfie1d1272/Glimm/releases" target="_blank" rel="noopener" data-support-action="open-releases" class="application-settings__release-link" data-settings-text="releasePage"></a>':''}
     <div class="application-settings__update-actions"${localPreview?" hidden":""}>${['checkUpdate','downloadUpdate','installUpdate'].map(action=>`<button type="button" data-settings-action="${action}">${action==='checkUpdate'?REFRESH_ICON:`<span class="application-settings__glyph" aria-hidden="true">${action==='downloadUpdate'?'&#xE896;':'&#xE74E;'}</span>`}<span data-settings-text="${action}"></span></button>`).join('')}</div>
     <div data-update-status role="status" aria-live="polite"></div><progress data-update-progress max="100" hidden></progress></div>
     <div class="application-settings__copyright">Copyright 2026 LumeDesktop · Glimm · <button type="button" class="application-settings__legal" data-settings-legal data-settings-text="${localPreview?"previewInfo":"agreement"}"></button></div><div class="application-settings__legal-text" data-settings-legal-text${localPreview?' data-settings-text="previewDetails"':""} hidden></div></div></div>
@@ -251,8 +252,8 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   host.replaceChildren(root);
   const $=selector=>root.querySelector(selector),panels=[...root.querySelectorAll('[data-settings-panel]')];
   const account=mountAccount($('[data-account-host]'),{bridge,onBusyChange:onAccountBusyChange});
-  let state={revision:-1,language:'zh-CN',performanceSettings:{...defaultPerformanceSettings},autostart:true,updateReminders:true,busy:false,error:'',update:{status:'idle',version:'',progress:0}};
-  let confirmed={language:'zh-CN',performanceSettings:{...defaultPerformanceSettings},autostart:true,updateReminders:true,interfaceScale:75};
+  let state={revision:-1,language:'zh-CN',performanceSettings:{...defaultPerformanceSettings},autostart:false,updateReminders:true,busy:false,error:'',update:{status:'idle',version:'',progress:0}};
+  let confirmed={language:'zh-CN',performanceSettings:{...defaultPerformanceSettings},autostart:false,updateReminders:true,interfaceScale:75};
   let section='general',pending=null,localError='',localNotice='',disposed=false,requested=false,
     displayLanguage='zh-CN',pendingDiagnosticClear=null;
   const scroll=new Map();

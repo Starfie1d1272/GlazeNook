@@ -51,8 +51,8 @@ Glimm | Windows x64 preview
 Source: https://github.com/Starfie1d1272/Glimm/tree/$commit
 Feedback: https://github.com/Starfie1d1272/Glimm/issues/new
 
-Extract the whole Glimm folder into a new location, then run Glimm.exe.
-Requires Windows 11 x64 and Microsoft Edge WebView2 Runtime:
+Use the setup application for normal installation. The extracted folder is
+intended for testing. Requires Windows 11 x64 and Microsoft Edge WebView2 Runtime:
 https://developer.microsoft.com/microsoft-edge/webview2/#download
 
 Exit Lume from its tray menu before starting Glimm. Exit Glimm
@@ -63,8 +63,8 @@ This skips existing Glimm preference files.
 When trying a newer folder, the app keeps using its registered data directory.
 Keep the old data directory; do not delete it along with an older build.
 This preview supports local image wallpaper, Windows system media controls,
-and Dock Genie animations. Sign-in, app updates, automatic startup, and video
-wallpaper are not included.
+and Dock Genie animations. Startup is optional in Settings. Sign-in, automatic
+updates, and video wallpaper are not included.
 "@ | Set-Content -LiteralPath (Join-Path $stage 'START-HERE.txt') -Encoding utf8
 
 if (!$Archive) { return }

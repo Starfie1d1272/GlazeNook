@@ -1,3 +1,4 @@
+#include "platform/windows/application_settings/startup_task.h"
 #include "apps/shell/application_settings_session.h"
 #include "platform/windows/application_settings/application_settings_ports.h"
 #include <condition_variable>
@@ -153,7 +154,7 @@ struct ApplicationSettingsSession::Impl {
         file = options.testPorts.preferencesFile ? std::move(options.testPorts.preferencesFile)
             : windows::CreateApplicationSettingsFile(std::move(options.preferencesPath));
         startup = options.testPorts.startup ? std::move(options.testPorts.startup)
-            : windows::CreateApplicationStartupRegistration(options.verification || !startupEnabled, windows::SystemStartupTaskHooks());
+            : windows::CreateApplicationStartupRegistration(options.verification || !startupEnabled, windows::RemoveLegacyStartupTask);
         updates = options.testPorts.updates ? std::move(options.testPorts.updates)
             : windows::CreateApplicationUpdateTransport(options.verification || !updateEnabled);
         installer = options.testPorts.installer ? std::move(options.testPorts.installer)
