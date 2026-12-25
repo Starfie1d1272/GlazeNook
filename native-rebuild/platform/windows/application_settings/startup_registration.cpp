@@ -122,6 +122,7 @@ private:
     bool verification_ = false;
     std::wstring executable_;
     RetireLegacyTask retire_;
+    bool retired_ = false;
 };
 }
 std::shared_ptr<application_settings::IStartupRegistration> CreateApplicationStartupRegistration(

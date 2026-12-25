@@ -102,7 +102,7 @@
 .application-settings__brand-name { color: #fff; font-size: 28px; line-height: 1.2; font-weight: 780; }
 .application-settings__version { color: rgba(255, 255, 255, .55); font-size: 14px; }
 .application-settings__update-actions { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
-.application-settings__update-actions button {
+.application-settings__update-actions button, .application-settings__release-link {
   max-width: 100%;
   min-height: 38px;
   display: inline-flex;
@@ -118,7 +118,7 @@
   font-size: 14px;
   font-weight: 650;
 }
-.application-settings__update-actions button:hover:not(:disabled) { background: color-mix(in srgb,var(--beauty-accent) 85%,white); }
+.application-settings__update-actions button:hover:not(:disabled), .application-settings__release-link:hover { background: color-mix(in srgb,var(--beauty-accent) 85%,white); }
 .application-settings__update-actions button svg,
 .application-account button svg { width: 14px; height: 14px; flex: 0 0 14px; }
 .application-settings [data-update-status] { font-size: 14px; line-height: 1.5; color: rgba(255, 255, 255, .72); }
@@ -224,3 +224,5 @@
 
 .application-settings__diagnostics-evidence-item[data-check-status="problem"] { color: #ff9b8f; }
 .application-settings__diagnostics-evidence-item[data-check-status="unknown"] { color: rgba(255, 255, 255, .5); }
+
+.application-settings__release-link { text-decoration: none; }

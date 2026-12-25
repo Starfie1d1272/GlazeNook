@@ -268,7 +268,8 @@ std::string GetUserDataRootPath() {
 std::string GetRecordedDataRootForUninstall() {
     const fs::path configured = ReadRegistry(DataValue);
     if (!configured.empty()) return configured.is_absolute() ? Utf8Path(configured) : std::string{};
-    return Utf8Path(LegacyDataRoot());
+    const auto legacy = LegacyDataRoot();
+    return legacy.empty() ? std::string{} : Utf8Path(legacy);
 }
 namespace {
 bool Under(const fs::path& child, const fs::path& parent) {

@@ -1,6 +1,8 @@
 #include "platform/windows/application_settings/startup_task.h"
 #include "platform/windows/product_identity.h"
 #include <windows.h>
+#include <sddl.h>
+#include <vector>
 #include <comdef.h>
 #include <taskschd.h>
 #include <wrl/client.h>
@@ -44,22 +46,55 @@ bool RemoveLegacyStartupTask() {
         if (FAILED(found)) return false;
         ComPtr<ITaskDefinition> task;
         ComPtr<IRegistrationInfo> info;
+        ComPtr<IPrincipal> principal;
         ComPtr<IActionCollection> actions;
         ComPtr<IAction> action;
         ComPtr<IExecAction> exec;
         LONG count = 0;
         if (FAILED(registered->get_Definition(&task)) ||
             FAILED(task->get_RegistrationInfo(&info)) ||
+            FAILED(task->get_Principal(&principal)) ||
             FAILED(task->get_Actions(&actions)) ||
             FAILED(actions->get_Count(&count)) || count != 1 ||
             FAILED(actions->get_Item(1, &action)) ||
             FAILED(action.As(&exec))) return false;
-        BSTR rawAuthor = nullptr, rawPath = nullptr, rawArguments = nullptr;
+        BSTR rawAuthor = nullptr, rawPath = nullptr, rawArguments = nullptr, rawUser = nullptr;
         const auto authorResult = info->get_Author(&rawAuthor);
         const auto pathResult = exec->get_Path(&rawPath);
         const auto argumentsResult = exec->get_Arguments(&rawArguments);
-        const _bstr_t author(rawAuthor, false), path(rawPath, false), arguments(rawArguments, false);
-        if (FAILED(authorResult) || FAILED(pathResult) || FAILED(argumentsResult)) return false;
+        const auto userResult = principal->get_UserId(&rawUser);
+        const _bstr_t author(rawAuthor, false), path(rawPath, false), arguments(rawArguments, false), identity(rawUser, false);
+        if (FAILED(authorResult) || FAILED(pathResult) || FAILED(argumentsResult) || FAILED(userResult)) return false;
+        TASK_LOGON_TYPE logon{};
+        if (FAILED(principal->get_LogonType(&logon)) || logon != TASK_LOGON_INTERACTIVE_TOKEN ||
+            !identity.length()) return true;
+        // Verify the task's principal is this user (the scheduler may return a
+        // qualified account name or SID). Use the caller's token as authority.
+        HANDLE token = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+        DWORD tokenSize = 0;
+        GetTokenInformation(token, TokenUser, nullptr, 0, &tokenSize);
+        std::vector<BYTE> tokenBuffer(tokenSize);
+        const bool tokenRead = tokenSize && GetTokenInformation(token, TokenUser, tokenBuffer.data(), tokenSize, &tokenSize);
+        CloseHandle(token);
+        if (!tokenRead) return false;
+        const auto currentSid = reinterpret_cast<const TOKEN_USER*>(tokenBuffer.data())->User.Sid;
+        PSID sid = nullptr;
+        if (ConvertStringSidToSidW(identity, &sid)) {
+            const bool same = EqualSid(currentSid, sid) != FALSE;
+            LocalFree(sid);
+            if (!same) return true;
+        } else {
+            DWORD sidSize = 0, domainSize = 0;
+            SID_NAME_USE use{};
+            LookupAccountNameW(nullptr, identity, nullptr, &sidSize, nullptr, &domainSize, &use);
+            if (!sidSize) return false;
+            std::vector<BYTE> accountSid(sidSize);
+            std::wstring domain(domainSize, L'\0');
+            if (!LookupAccountNameW(nullptr, identity, accountSid.data(), &sidSize, domain.data(), &domainSize, &use))
+                return false;
+            if (!EqualSid(currentSid, accountSid.data())) return true;
+        }
         const std::wstring executable = path.length() ? static_cast<const wchar_t*>(path) : L"";
         const auto slash = executable.find_last_of(L"\\/");
         if (slash == std::wstring::npos) return true;

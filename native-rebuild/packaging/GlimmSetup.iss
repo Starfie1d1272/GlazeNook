@@ -121,6 +121,31 @@ begin
     (Version <> '') and (Version <> '0.0.0.0');
 end;
 
+function IsOwnedRunCommand: Boolean;
+var
+  Command, OldExecutable: String;
+  Quote: Integer;
+begin
+  Result := False;
+  if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'GlazeNook', Command) then Exit;
+  if Copy(Command, 1, 1) <> '"' then Exit;
+  Quote := Pos('"', Copy(Command, 2, Length(Command)));
+  if Quote = 0 then Exit;
+  OldExecutable := Copy(Command, 2, Quote - 1);
+  // Restrict migration to Glimm's previous default install or one registered
+  // installation. Portable or unrelated startup commands remain explicit.
+  if CompareText(OldExecutable, ExpandConstant('{localappdata}\Programs\Glimm\Glimm.exe')) <> 0 then Exit;
+  Result := CompareText(Copy(Command, Quote + 2, Length(Command)), ' --tray-only') = 0;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep <> ssPostInstall then Exit;
+  if IsOwnedRunCommand then
+    RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'GlazeNook',
+      '"' + ExpandConstant('{app}\Glimm.exe') + '" --tray-only');
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Previous: String;
@@ -133,6 +158,11 @@ begin
   end;
   if RegQueryStringValue(HKCU, 'Software\GlazeNook', 'InstalledDirectory', Previous) and
     (CompareText(RemoveBackslashUnlessRoot(Previous), RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) <> 0) then
+  begin
+    Result := CustomMessage('WrongFolder');
+    Exit;
+  end;
+  if CompareText(RemoveBackslashUnlessRoot(ExtractFileDrive(ExpandConstant('{app}'))), RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) = 0 then
   begin
     Result := CustomMessage('WrongFolder');
     Exit;

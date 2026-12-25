@@ -1649,10 +1649,14 @@ int RunDesktopApplication(HINSTANCE instance){
         const auto dir = std::filesystem::u8path(root);
         std::error_code error;
         const auto exists = std::filesystem::exists(dir, error);
-        if (error || (!exists && !std::filesystem::exists(dir.root_path(), error))) return finish(4);
+        if (error || (exists && !std::filesystem::is_directory(dir, error)) || error ||
+            (!exists && !std::filesystem::exists(dir.root_path(), error))) return finish(4);
+        const auto journalPath = dir / L"taskbar-state.json";
+        std::filesystem::exists(journalPath, error);
+        if (error) return finish(4);
         LocalSettingsFileStore files;
         lume::taskbar::RecordStore store(files);
-        const auto journal = store.Load((dir / L"taskbar-state.json").u8string());
+        const auto journal = store.Load(journalPath.u8string());
         if (journal.state == lume::taskbar::LoadState::Failed || lume::taskbar::HasRecovery(journal.record))
             return finish(4);
         auto startup = CreateApplicationStartupRegistration(false);
