@@ -1,6 +1,7 @@
 #pragma once
 
 #include "liquid-glass.h"
+#include "readability.h"
 #include "material-definition.h"
 
 namespace lume_materials {
@@ -34,8 +35,8 @@ namespace lume_materials {
 //   outline and is faded to zero over the last third of its reach
 //   (lume_studio_shape::ShadowReach, 90 CSS px at the defaults, at most 160);
 //   the engine draws that far.
-// - Pointer press deformation and the readability veil of the retired classic
-//   liquid shader are not implemented.
+// - Pointer press deformation is not implemented. Text-bearing widgets use
+//   Glimm’s separate contrast safeguard after the optical calculations.
 constexpr char kLiquidGlassStudioPixelShader[] = R"(Texture2D desktopTexture : register(t0);
 SamplerState linearClamp : register(s0);
 cbuffer GlassConstants : register(b0) {
@@ -65,6 +66,7 @@ cbuffer GlassConstants : register(b0) {
   float4 edgeControl2;        // dark edge fade, softness (CSS px), lighting, neutral outer shadow
   float4 shadowControl;       // factor, expand (CSS px), offset of the shadow shape (CSS px, y up)
 };
+)" LUME_GLASS_READABILITY_HLSL R"(
 static const float PI = 3.14159265358979;
 static const float kReferenceHeight = 1080.0;
 static const float kSilhouetteBlend = 0.001 * kReferenceHeight;
@@ -446,6 +448,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
       (1.0 - smoothstep(max(edgeWidth - edgeSoftness, 0.0), edgeWidth + edgeSoftness, max(inside, 0.0)));
   colour = saturate(colour * (1.0 - saturate(darkEdge)));
 
+  colour = readableBody(colour, inside * dpi, dpi, readability);
   float alpha = coverage * saturate(direct.a);
   return float4(colour * alpha, alpha) + outside * (1.0 - alpha);
 }

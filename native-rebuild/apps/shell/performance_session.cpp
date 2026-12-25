@@ -69,6 +69,8 @@ struct PerformanceSession::Impl{
         };
         ports.contentVisibilityChanged=[this](bool visible){monitor.SetActive(visible);};
         ports.glassScope=lume::platform::windows::glass_scope::Performance;
+        // Only the concentric-ring layout uses the custom ink for its text.
+        ports.lightForeground=[this]{return look.style!=3||LumeMaterialLightInk(look.color);};
         ports.menu=[this](HWND owner,POINT point,const widget::Preferences& appearance){
             return LumeWidgetMenu::ShowPerformance(owner,point,look.style,appearance.frosted,appearance.locked,create?L"新建性能":nullptr,appearance.transparent,true,appearance.acrylic);
         };

@@ -4,6 +4,12 @@
 #include <stddef.h>
 inline constexpr UINT LumeMaterialStatusChangedMessage=WM_APP+0x5a0;
 
+// A component reports the polarity of the authored primary ink. The optics
+// remain free to adapt beneath it; never overwrite the saved ink colour.
+inline constexpr bool LumeMaterialLightInk(uint32_t rgb) {
+    return 299u*((rgb>>16)&255u)+587u*((rgb>>8)&255u)+114u*(rgb&255u)>=128000u;
+}
+
 // Versioned C ABI: no CRT objects, allocation ownership, or C++ types cross DLLs.
 // Calls on a handle must be serialized by its window's UI thread.
 struct LumeMaterialPanel { float x,y,width,height,radius; };

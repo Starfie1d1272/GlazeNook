@@ -298,15 +298,17 @@ void NativeClockWindow::UpdateMaterial(float cornerRadius) {
     }
     // The clock repaints every second; the surface only changes with its shape or kind.
     const bool attached=material_.State()!=WidgetMaterialState::Detached;
+    const bool lightForeground=!appearance_.customColor||LumeMaterialLightInk(appearance_.color);
     if(attached && attachedMaterial_==appearance_.material && attachedRadius_==cornerRadius &&
+       attachedLightForeground_==lightForeground &&
        attachedSize_.cx==size_.cx && attachedSize_.cy==size_.cy) return;
     LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window_;
     p.frosted=appearance_.material==clock::kMaterialFrosted;p.opticalProfile=p.frosted ? 1u : 6u;
-    p.lightForeground=1;p.studioScope=glassScope_;p.cornerRadius=cornerRadius;
+    p.lightForeground=lightForeground;p.studioScope=glassScope_;p.cornerRadius=cornerRadius;
     BOOL animation=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animation,0);p.reducedMotion=!animation;
     p.contactX=-.62f;p.contactY=-.85f;
     if(attached) material_.Update(p); else material_.Attach(p);
-    attachedMaterial_=appearance_.material;attachedRadius_=cornerRadius;attachedSize_=size_;
+    attachedMaterial_=appearance_.material;attachedLightForeground_=lightForeground;attachedRadius_=cornerRadius;attachedSize_=size_;
 }
 
 void NativeClockWindow::ArmRefreshTimer() {

@@ -224,7 +224,8 @@ struct NativeWidgetWindow::State {
         if(!window||stopping)return;
         if(prefs.acrylic||prefs.solid||prefs.transparent||!ports.glass){if(material.State()!=WidgetMaterialState::Detached)material.Detach();return;}
         LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window;p.frosted=prefs.frosted?1u:0u;
-        p.opticalProfile=prefs.frosted?1u:6u;p.lightForeground=1;p.studioScope=ports.glassScope;
+        p.opticalProfile=prefs.frosted?1u:6u;
+        p.lightForeground=!ports.lightForeground||ports.lightForeground();p.studioScope=ports.glassScope;
         p.cornerRadius=CornerRadius(Width(),Height());
         if(ports.revealBounds)if(const auto pane=ports.revealBounds(Width(),Height())){
             p.lensOverride=1;p.lensX=pane->x;p.lensY=pane->y;p.lensWidth=pane->width;p.lensHeight=pane->height;

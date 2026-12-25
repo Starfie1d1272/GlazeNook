@@ -71,6 +71,7 @@ struct PomodoroSession::Impl{
     }
     WidgetShellPorts Ports(){
         WidgetShellPorts ports;
+        ports.lightForeground=[this]{return LumeMaterialLightInk(stored.look.color);};
         ports.type="pomodoro";ports.windowTitle=L"Glimm 番茄钟";
         ports.enable=ui::PageCommand::PomodoroEnable;ports.disable=ui::PageCommand::PomodoroDisable;
         ports.liquid=ui::PageCommand::PomodoroLiquidGlass;ports.frosted=ui::PageCommand::PomodoroFrostedGlass;ports.none=ui::PageCommand::PomodoroMaterialNone;ports.acrylic=ui::PageCommand::PomodoroAcrylic;

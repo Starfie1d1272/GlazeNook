@@ -1,4 +1,5 @@
 #include "material_api.h"
+#include "glass_scope.h"
 #include "material_diagnostics.h"
 #include "context_mutex.h"
 #include "../lume_window_ids.h"
@@ -561,9 +562,10 @@ bool DrawLens(GlassInstance* glass, ID3D11DeviceContext* context, const OutputCa
     values.motion[1] = state.motionY.value;
     values.motion[2] = state.lightX.value;
     values.motion[3] = state.lightY.value;
-  values.readability[0] = glass->readabilityEnabled ? 1.0f : 0.0f;
-    values.readability[1] = glass->lightForeground ? 1.0f : 0.0f;
   }
+  values.readability[0] = glass->readabilityEnabled ? 1.0f : 0.0f;
+  values.readability[1] = glass->lightForeground ? 1.0f : 0.0f;
+  values.readability[2] = lume::platform::windows::glass_scope::TextBearing(glass->studioScope.load()) ? 1.0f : 0.0f;
   if (glass->frosted && !glass->panelSurface) {
     // 磨砂玻璃 has no motion; its shader reads its three controls here. The
     // overlays of a liquid glass and the frosted panel of the update notice

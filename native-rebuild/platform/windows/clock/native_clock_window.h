@@ -60,6 +60,7 @@ private:
     std::uint32_t glassScope_ = 12;  // glass_scope::Clock
     WidgetMaterialRuntime material_;
     int attachedMaterial_ = clock::kMaterialNone;
+    bool attachedLightForeground_ = true;
     float attachedRadius_ = 0;
     SIZE attachedSize_{};
     bool suspended_ = false;

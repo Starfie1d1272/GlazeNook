@@ -46,6 +46,17 @@ constexpr uint32_t SlotOf(uint32_t scope) {
     return scope<InstanceBase?0:IsTodayTodoExtra(scope)?scope-TodayTodoExtraBase+InstancesPerKind:
         (scope-InstanceBase)%InstancesPerKind;
 }
+// Apply the contrast safeguard to panes that carry small text and controls.
+constexpr bool TextBearing(uint32_t scope) {
+    switch (KindOf(scope)) {
+    case Calendar: case Notes: case Organizer: case Music: case Weather:
+    case Almanac: case Performance: case TodayTodo: case Clock: case Pomodoro:
+    case Countdown:
+        return true;
+    default:
+        return false;
+    }
+}
 struct Name { uint32_t scope; std::string_view key; };
 inline constexpr Name Names[]={
     {Dock,"dock"},{DynamicIsland,"dynamicIsland"},{Calendar,"calendar"},{Notes,"notes"},

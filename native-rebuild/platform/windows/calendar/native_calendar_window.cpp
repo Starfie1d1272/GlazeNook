@@ -189,7 +189,7 @@ void NativeCalendarWindow::UpdateMaterial() {
     LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window_;
     p.frosted=selection==calendar::Material::FrostedGlass;p.studioScope=glassScope_;
     const auto rgb=preferences_.TextColor().rgb;
-    p.opticalProfile=1;p.lightForeground=299*((rgb>>16)&255)+587*((rgb>>8)&255)+114*(rgb&255)>=128000;
+    p.opticalProfile=1;p.lightForeground=LumeMaterialLightInk(rgb);
     const bool island=preferences_.theme==calendar::Theme::Island;
     if(island||calendar::IsSquare(preferences_.theme))p.cornerRadius=layout_.cornerRadius;
     BOOL animation=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animation,0);p.reducedMotion=!animation;

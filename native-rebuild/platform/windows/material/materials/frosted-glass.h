@@ -1,6 +1,7 @@
 #pragma once
 
 #include "liquid-glass.h"
+#include "readability.h"
 
 namespace lume_materials {
 
@@ -23,6 +24,7 @@ cbuffer GlassConstants : register(b0) {
   float4 readability;
   float4 optical;
 };
+)" LUME_GLASS_READABILITY_HLSL R"(
 
 float2 clampSampleUv(float2 uv) {
   float2 minimum = (sampleBoundsMin - outputOrigin) / outputSize;
@@ -221,6 +223,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
       float sheen = (1.0 - smoothstep(0.0, 14.0 * dpi, p.y + lensSize.y * 0.5)) * 0.05;
       color += sheen;
       color = lerp(color, float3(1.0, 1.0, 1.0), paneBorder * 0.28);
+      color = readableBody(color, inside, dpi, readability);
       float dockAlpha = mask * saturate(sum.a);
       return float4(saturate(color) * dockAlpha, dockAlpha + shadow * (1.0 - dockAlpha));
     } else {
@@ -233,6 +236,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     float topness = saturate(0.5 - p.y / max(lensSize.y, 1.0));
     if (tinted) color *= 0.97 + 0.06 * topness;
     color = lerp(color, float3(1.0, 1.0, 1.0), paneBorder * (tinted ? 0.20 + 0.16 * topness : 0.10));
+    color = readableBody(color, inside, dpi, readability);
     float alpha = mask * saturate(sum.a);
     return float4(saturate(color) * alpha, alpha + shadow * (1.0 - alpha));
   }
@@ -256,6 +260,7 @@ float4 main(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
   float environmentLight = dot(soft, float3(0.299, 0.587, 0.114));
   color += (rim * (0.025 + key * 0.52 + fill * 0.25) + halo * key * 0.08)
       * (0.75 + environmentLight * 0.5);
+  color = readableBody(color, inside, dpi, readability);
   float alpha = mask * saturate(sum.a);
   return float4(saturate(color) * alpha, alpha + shadow * (1.0 - alpha));
 }
