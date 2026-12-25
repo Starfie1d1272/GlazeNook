@@ -406,6 +406,107 @@ com_ptr<IUIAutomationInvokePattern> Win11Chevron(HWND tray) {
     }
     return nullptr;
 }
+// The Windows 11 notification area identifies app icons independently
+// from the system controls/chevron. Do not infer them from registry history
+// or the names of running programs.
+class TrayAutomation {
+public:
+    TrayAutomation() {
+        apartment_ = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        if (FAILED(apartment_) && apartment_ != RPC_E_CHANGED_MODE) return;
+        if (FAILED(CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER,
+                                    IID_PPV_ARGS(automation_.put())))) return;
+        const auto limits = automation_.try_as<IUIAutomation2>();
+        if (!limits || FAILED(limits->put_AutoSetFocus(FALSE)) ||
+            FAILED(limits->put_ConnectionTimeout(500)) || FAILED(limits->put_TransactionTimeout(700))) automation_ = nullptr;
+    }
+    ~TrayAutomation() {
+        automation_ = nullptr;
+        if (SUCCEEDED(apartment_)) CoUninitialize();
+    }
+    struct Item { TrayApp app; com_ptr<IUIAutomationElement> element; };
+    std::vector<Item> Read() {
+        std::vector<Item> result;
+        if (!automation_) return result;
+        const HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr);
+        DWORD pid = 0;
+        GetWindowThreadProcessId(tray, &pid);
+        if (!tray || !pid) return result;
+        const HWND bridge = FindWindowExW(tray, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
+        const auto deadline = GetTickCount64() + 1200;
+        VARIANT value{};
+        value.vt = VT_BSTR;
+        value.bstrVal = SysAllocString(L"NotifyItemIcon");
+        com_ptr<IUIAutomationCondition> byId;
+        if (value.bstrVal) automation_->CreatePropertyCondition(UIA_AutomationIdPropertyId, value, byId.put());
+        VariantClear(&value);
+        if (!byId) return result;
+        com_ptr<IUIAutomationCacheRequest> cache;
+        if (FAILED(automation_->CreateCacheRequest(cache.put())) || !cache ||
+            FAILED(cache->AddProperty(UIA_NamePropertyId)) ||
+            FAILED(cache->AddProperty(UIA_ClassNamePropertyId)) ||
+            FAILED(cache->AddProperty(UIA_ControlTypePropertyId)) ||
+            FAILED(cache->AddProperty(UIA_BoundingRectanglePropertyId)) ||
+            FAILED(cache->AddProperty(UIA_ProcessIdPropertyId))) return result;
+        for (const HWND host : {bridge, tray}) {
+            if (!host || GetTickCount64() >= deadline) continue;
+            com_ptr<IUIAutomationElement> root;
+            com_ptr<IUIAutomationElementArray> elements;
+            int count = 0;
+            if (FAILED(automation_->ElementFromHandle(host, root.put())) || !root ||
+                FAILED(root->FindAllBuildCache(TreeScope_Descendants, byId.get(), cache.get(), elements.put())) ||
+                !elements || FAILED(elements->get_Length(&count))) continue;
+            for (int i = 0; i < count && i < 64 && GetTickCount64() < deadline; ++i) {
+                com_ptr<IUIAutomationElement> button;
+                CONTROLTYPEID type = 0;
+                int elementPid = 0;
+                RECT bounds{};
+                if (FAILED(elements->GetElement(i, button.put())) || !button ||
+                    FAILED(button->get_CachedControlType(&type)) || type != UIA_ButtonControlTypeId ||
+                    FAILED(button->get_CachedProcessId(&elementPid)) || static_cast<DWORD>(elementPid) != pid ||
+                    FAILED(button->get_CachedBoundingRectangle(&bounds)) || IsRectEmpty(&bounds)) continue;
+                BSTR cls = nullptr;
+                const bool appIcon = SUCCEEDED(button->get_CachedClassName(&cls)) && cls && !wcscmp(cls, L"SystemTray.NormalButton");
+                SysFreeString(cls);
+                if (!appIcon) continue;
+                BSTR rawName = nullptr;
+                std::wstring name;
+                if (SUCCEEDED(button->get_CachedName(&rawName)) && rawName) name.assign(rawName, SysStringLen(rawName));
+                SysFreeString(rawName);
+                std::replace(name.begin(), name.end(), L'&', L' ');
+                std::replace(name.begin(), name.end(), L'\r', L' ');
+                std::replace(name.begin(), name.end(), L'\n', L' ');
+                std::replace(name.begin(), name.end(), L'\t', L' ');
+                if (name.empty()) continue;
+                if (name.size() > 120) name.resize(120);
+                auto id = RuntimeId(button.get());
+                if (id.empty()) continue;
+                result.push_back({{tray, pid, std::move(id), std::move(name)}, std::move(button)});
+            }
+            if (!result.empty()) break;
+        }
+        return result;
+    }
+private:
+    static std::vector<int> RuntimeId(IUIAutomationElement* element) {
+        SAFEARRAY* array = nullptr;
+        std::vector<int> result;
+        if (FAILED(element->GetRuntimeId(&array)) || !array) return result;
+        LONG low = 0, high = -1;
+        if (SafeArrayGetDim(array) == 1 && SUCCEEDED(SafeArrayGetLBound(array, 1, &low)) &&
+            SUCCEEDED(SafeArrayGetUBound(array, 1, &high)) && high >= low && high - low < 64) {
+            for (LONG i = low; i <= high; ++i) {
+                int value = 0;
+                if (FAILED(SafeArrayGetElement(array, &i, &value))) { result.clear(); break; }
+                result.push_back(value);
+            }
+        }
+        SafeArrayDestroy(array);
+        return result;
+    }
+    HRESULT apartment_ = E_FAIL;
+    com_ptr<IUIAutomation> automation_;
+};
 bool VisibleTrayWindow(HWND window) {
     if (!window || !IsWindowVisible(window) || IsIconic(window)) return false;
     DWORD cloaked=0;
@@ -607,6 +708,29 @@ bool SetBrightness(const std::wstring& display, int percent) {
         }
     return false;
 }
+std::vector<TrayApp> ReadVisibleTrayApps() {
+    TrayAutomation automation;
+    std::vector<TrayApp> result;
+    for (auto& entry : automation.Read()) result.push_back(std::move(entry.app));
+    return result;
+}
+bool InvokeVisibleTrayApp(const TrayApp& requested, bool contextMenu) {
+    TrayAutomation automation;
+    for (const auto& entry : automation.Read()) {
+        const auto& app = entry.app;
+        if (app.taskbar != requested.taskbar || app.explorerPid != requested.explorerPid ||
+            app.runtimeId != requested.runtimeId || app.name != requested.name) continue;
+        if (contextMenu) {
+            const auto element = entry.element.try_as<IUIAutomationElement3>();
+            return element && SUCCEEDED(element->ShowContextMenu());
+        }
+        com_ptr<IUIAutomationInvokePattern> invoke;
+        return SUCCEEDED(entry.element->GetCurrentPatternAs(UIA_InvokePatternId, IID_PPV_ARGS(invoke.put()))) &&
+               invoke && SUCCEEDED(invoke->Invoke());
+    }
+    return false;
+}
+bool TrayOverflowVisible() { return VisibleOverflow(FindWindowW(L"Shell_TrayWnd", nullptr)) != nullptr; }
 bool ToggleTrayOverflow(POINT anchor, TrayPlacement placement, HMONITOR targetMonitor) {
     const auto started=GetTickCount64();
     const auto finish=[started](bool ok,const char* stage){diag::Log("control-center-tray",std::string(stage)+(ok?" success":" failed")+" elapsed-ms="+std::to_string(GetTickCount64()-started));return ok;};
