@@ -95,6 +95,25 @@ jobs:
           }
           & $build
           exit $LASTEXITCODE
+      - name: Check the material shader on D3D11 WARP
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'Visual Studio 2022 x64 tools not found' }
+          $env:GLIMM_VCVARS = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          $build = Join-Path $env:RUNNER_TEMP 'test-material.cmd'
+          @'
+          @echo off
+          chcp 65001 >nul
+          call "%GLIMM_VCVARS%" 10.0.26100.0 || exit /b 1
+          "%GLIMM_CMAKE%" --build --preset windows-release --target lume-material-studio-shader-test || exit /b 1
+          '@ | Set-Content $build -Encoding ascii
+          & $build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ctest = Join-Path (Split-Path $env:GLIMM_CMAKE) 'ctest.exe'
+          & $ctest --test-dir ../build-artifacts/native-rebuild/release --output-on-failure --no-tests=error -R '^lume-material-studio-shader-test$'
+          exit $LASTEXITCODE
       - name: Check the organizer, Dock, and control center preview fixtures
         if: steps.fixtures.outputs.selected == 'true'
         shell: pwsh
