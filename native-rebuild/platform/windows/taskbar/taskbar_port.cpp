@@ -234,12 +234,21 @@ Error WindowsTaskbarPort::Hide(const taskbar::Visibility& original) {
     if (taskbar_visibility::Hide(window)) return Error::None;
     return Current(original) ? Error::ApplyVisibility : Error::Discover;
 }
+bool WindowsTaskbarPort::VisibilityTargetGone(const taskbar::Visibility& original) {
+    const auto window = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(original.window));
+    if (!IsWindow(window)) return true;
+    DWORD pid = 0; GetWindowThreadProcessId(window, &pid);
+    if (pid && pid != original.process) return true;
+    taskbar::Appearance current;
+    // Identity access can transiently fail even if the old HWND still lives.
+    return Identity(window, current) && !taskbar::SameTarget(original, current);
+}
 taskbar::RestoreResult WindowsTaskbarPort::RestoreVisibility(const taskbar::Visibility& original) {
     if (!impl_->paths.allowSystemEffects || !impl_->ownership) return taskbar::RestoreResult::Failed;
     const auto window = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(original.window));
     if (!IsWindow(window)) return taskbar::RestoreResult::Gone;
     DWORD pid = 0; GetWindowThreadProcessId(window, &pid);
-    if (pid != original.process) return taskbar::RestoreResult::Gone;
+    if (pid && pid != original.process) return taskbar::RestoreResult::Gone;
     taskbar::Appearance current;
     // A transient query/access failure is not proof that the original taskbar
     // vanished. Keep its visibility journal until identity can be checked.

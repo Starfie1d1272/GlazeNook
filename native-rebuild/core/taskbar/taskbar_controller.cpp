@@ -243,14 +243,19 @@ bool Controller::ApplyVisibility(bool fullyHidden, const std::vector<Visibility>
             [&](const Visibility& value) { return SameTarget(value, window); });
         next.hiddenTaskbars.push_back(original == record_.hiddenTaskbars.end() ? window : *original);
     }
+    for (const auto& original : record_.hiddenTaskbars) {
+        const bool found = std::any_of(windows.begin(), windows.end(),
+            [&](const Visibility& window) { return SameTarget(original, window); });
+        if (!found && !port_.VisibilityTargetGone(original)) next.hiddenTaskbars.push_back(original);
+    }
     const bool changed = next.hiddenTaskbars.size() != record_.hiddenTaskbars.size() ||
         !std::equal(next.hiddenTaskbars.begin(), next.hiddenTaskbars.end(), record_.hiddenTaskbars.begin(),
             [](const Visibility& a, const Visibility& b) { return SameTarget(a, b); });
     if (changed && !Save(std::move(next))) return false;
     orphansRepaired_ = false;  // Repair again when full hiding later ends.
-    for (const auto& window : record_.hiddenTaskbars)
+    for (const auto& window : windows)
         if (const auto error = port_.Hide(window); error != Error::None) return Fail(error);
-    return true;
+    return record_.hiddenTaskbars.size() == windows.size() ? true : Fail(Error::Discover);
 }
 bool Controller::Tick() {
     if (loaded_ == LoadState::Failed) return Fail(Error::Load);

@@ -15,6 +15,8 @@ public:
     virtual Error SetAutoHide(bool) = 0;
     virtual Error ReadVisibility(std::vector<Visibility>&) { return Error::Unsupported; }
     virtual Error Hide(const Visibility&) { return Error::Unsupported; }
+    // An absent enumeration result is not proof that the target disappeared.
+    virtual bool VisibilityTargetGone(const Visibility&) { return false; }
     virtual RestoreResult RestoreVisibility(const Visibility&) { return RestoreResult::Failed; }
     // Shows taskbars left fully hidden without a journal entry.
     virtual void RepairHidden() {}
