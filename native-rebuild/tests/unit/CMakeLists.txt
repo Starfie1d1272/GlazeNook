@@ -852,6 +852,8 @@ endif()
 lume_enable_native_warnings(lume-native-calendar-window-test)
 add_test(NAME lume-native-calendar-window-test COMMAND lume-native-calendar-window-test)
 set_tests_properties(lume-native-calendar-window-test PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
+add_test(NAME lume-calendar-display-restore-test COMMAND lume-native-calendar-window-test --display-restore)
+set_tests_properties(lume-calendar-display-restore-test PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE)
 
 add_executable(lume-calendar-settings-test calendar_settings_test.cpp)
 target_link_libraries(lume-calendar-settings-test PRIVATE lume-core)
