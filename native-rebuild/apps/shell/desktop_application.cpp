@@ -1,4 +1,5 @@
 #include "apps/shell/desktop_application.h"
+#include "platform/windows/dock/status_bar.h"
 #include "platform/windows/folia_runtime_download.h"
 #include "apps/shell/desktop_service_lifecycle.h"
 #include "platform/windows/text_util.h"
@@ -528,7 +529,7 @@ struct DesktopApplication::State {
                     SetGamePreferences(settings);
                 }
                 Post(message);
-                if(!exiting){dynamicIsland.SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::TodoSheetWindow::SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::ControlCenterWindow::SetEnglish(applicationSettings.Preferences().language=="en");updateNotifications.SetLanguage(applicationSettings.Preferences().language=="en");updateNotifications.Wake();Wake();}
+                if(!exiting){dynamicIsland.SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::TodoSheetWindow::SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::ControlCenterWindow::SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::StatusBar::SetEnglish(applicationSettings.Preferences().language=="en");updateNotifications.SetLanguage(applicationSettings.Preferences().language=="en");updateNotifications.Wake();Wake();}
             },
             [this](const application_settings::Preferences::PerformanceSettings& settings) {
                 return wallpaper.SetPerformanceSettings(settings);
@@ -990,7 +991,7 @@ struct DesktopApplication::State {
         },stop(taskbar),[this]{return taskbar.HasWork()||(taskbar.Preferences().enabled&&taskbar.Preferences().transparentTaskbar);}});
         lifecycle.Add({"island",50,[this]{
             const bool english=applicationSettings.Preferences().language=="en";
-            dynamicIsland.SetEnglish(english);TodoSheetWindow::SetEnglish(english);ControlCenterWindow::SetEnglish(english);dynamicIsland.Restore();
+            dynamicIsland.SetEnglish(english);TodoSheetWindow::SetEnglish(english);ControlCenterWindow::SetEnglish(english);StatusBar::SetEnglish(english);dynamicIsland.Restore();
         },stop(dynamicIsland),[this]{return dynamicIsland.Running();}});
         lifecycle.Add({"music-desktop",70,[this]{if(!options.musicDesktop.path.empty()){musicDesktop.Restore();RestoreMusicDesktopExtras();}},
             [this]{for(auto& extra:musicDesktopExtras)if(extra)extra->Shutdown();musicDesktop.Shutdown();return true;},[this]{return musicDesktop.Running();}});

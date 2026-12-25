@@ -221,6 +221,9 @@ bool Encode(const Preferences& value, std::string& output) {
         if (!value.showNotificationArea) text["showNotificationArea"] = false;
         if (value.replaceTaskbar) text["replaceTaskbar"] = true;
         if (value.reserveWorkArea) text["reserveWorkArea"] = true;
+        if (value.statusBar) text["statusBar"] = true;
+        if (!value.statusBarReserve) text["statusBarReserve"] = false;
+        if (value.statusBarAllDisplays) text["statusBarAllDisplays"] = true;
         auto encoded = text.dump();
         if (encoded.size() > MaxPreferencesBytes) return false;
         output = std::move(encoded);
@@ -249,6 +252,8 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         optional += json.contains("showNotificationArea") ? 1 : 0;
         optional += json.contains("replaceTaskbar") ? 1 : 0;
         optional += json.contains("reserveWorkArea") ? 1 : 0;
+        for (const auto* key : {"statusBar", "statusBarReserve", "statusBarAllDisplays"})
+            optional += json.contains(key) ? 1 : 0;
         for (const auto* key : {"transparent", "acrylic", "reflection", "systemTray", "controlCenter", "showRunning", "runningPreview", "animation", "animateRestore", "animateLaunch", "animateClose", "launchpadEnabled", "summonEnabled", "summonShortcutCode", "iconScale", "position", "positionMode", "positionOffset", "bottomOffset", "iconSpacing","launchpadScale","launchpadIconScale",
                                 "screen", "screenIdentity", "lumeVisible", "lumePosition", "reflectionRatio", "reflectionTransparency"})
             optional += json.contains(key) ? 1 : 0;
@@ -276,6 +281,11 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
             if (!json.at("reserveWorkArea").is_boolean()) return false;
             value.reserveWorkArea = json.at("reserveWorkArea").get<bool>();
         }
+        for (const auto* key : {"statusBar", "statusBarReserve", "statusBarAllDisplays"})
+            if (json.contains(key) && !json.at(key).is_boolean()) return false;
+        if (json.contains("statusBar")) value.statusBar = json.at("statusBar").get<bool>();
+        if (json.contains("statusBarReserve")) value.statusBarReserve = json.at("statusBarReserve").get<bool>();
+        if (json.contains("statusBarAllDisplays")) value.statusBarAllDisplays = json.at("statusBarAllDisplays").get<bool>();
         if (json.contains("animation")) value.animation = json.at("animation").get<bool>();
         if (json.contains("animateRestore")) value.animateRestore = json.at("animateRestore").get<bool>();
         if (json.contains("animateLaunch")) value.animateLaunch = json.at("animateLaunch").get<bool>();

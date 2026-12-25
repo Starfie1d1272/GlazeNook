@@ -8,6 +8,8 @@
 #include "platform/windows/dock/dock_summon_edge.h"
 #include "platform/windows/shell_location.h"
 #include "platform/windows/dock/dock_window.h"
+#include "platform/windows/dock/status_bar.h"
+#include "platform/windows/shell_surface.h"
 #include "platform/windows/dock/launchpad_window.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/organizer/organizer_icon_client.h"
@@ -52,7 +54,7 @@ constexpr UINT EdgeSummonRequested = WM_APP + 0x7b7;
 constexpr UINT DockLayoutLost = WM_APP + 0x7bb;
 constexpr UINT_PTR SettleTimer = 0x7b2, PollTimer = 0x7b3, PrepareTimer = 0x7b4;
 constexpr UINT_PTR EdgeSummonTimer = 0x7b8, EdgeLeaveTimer = 0x7ba;
-constexpr UINT_PTR MotionTimer = 0x7b9, TrayMenuTimer = 0x7bc;
+constexpr UINT_PTR MotionTimer = 0x7b9, TrayMenuTimer = 0x7bc, StatusTimer = 0x7bd;
 constexpr UINT EdgeSummonDwellMs = 150, EdgeLeaveMs = 450;
 bool PointerButtonPressed() {
     for (const auto button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
@@ -252,6 +254,14 @@ struct DockSession::Impl {
     std::optional<NowPlaying> playing;
     ULONGLONG playingCheckedAt = 0;
     DockSystemTrayStatus trayStatus;
+    std::vector<std::unique_ptr<StatusBar>> statusBars;
+    control_center::State statusSnapshot;
+    std::future<control_center::State> statusRead;
+    ULONGLONG statusReadAt = 0;
+    bool statusTimerActive = false;
+    HWND typingWindow = nullptr;
+    DWORD typingThread = 0;
+    std::wstring inputLanguage;
     lume::platform::windows::ControlCenterWindow controlCenter;
     lume::platform::windows::ControlCenterWindow::Material ControlCenterLook() const {
         using M = lume::platform::windows::ControlCenterWindow::Material;
@@ -345,9 +355,110 @@ struct DockSession::Impl {
     }
     void StopDocks() {
         EndSummon();
+        StopStatusBars();
         for (auto& window : docks) window->Stop();
         projected.clear();
         activeSlot = 0;
+    }
+    void StopStatusBars() {
+        if (std::any_of(statusBars.begin(),statusBars.end(),[&](const auto& bar){return bar->Handle() && controlCenter.Handle() &&
+            GetWindow(controlCenter.Handle(),GW_OWNER)==bar->Handle();})) controlCenter.Close();
+        statusBars.clear();
+        if (helper) KillTimer(helper, StatusTimer);
+        statusTimerActive = false;
+        statusReadAt=0;
+    }
+    bool StatusOwner(HWND owner) const {
+        return owner && IsWindowVisible(owner) && !window_layer::Suppressed(owner) &&
+            std::any_of(statusBars.begin(),statusBars.end(),[&](const auto& bar){return bar->Handle()==owner;});
+    }
+    void CaptureInputLanguage() {
+        const HWND foreground=GetForegroundWindow();
+        DWORD pid=0;
+        const DWORD thread=GetWindowThreadProcessId(foreground,&pid);
+        // Keep the typing app's layout when clicking a Glimm or shell popup.
+        if (thread && pid && pid!=GetCurrentProcessId() && foreground!=typingWindow &&
+            !shell_surface::ShellSurface(foreground)) { typingWindow=foreground; typingThread=thread; }
+        if (!typingWindow || !IsWindow(typingWindow) || GetWindowThreadProcessId(typingWindow,nullptr)!=typingThread) {
+            typingWindow=nullptr; typingThread=0; inputLanguage.clear(); return;
+        }
+        const LANGID language=LOWORD(reinterpret_cast<ULONG_PTR>(GetKeyboardLayout(typingThread)));
+        wchar_t locale[LOCALE_NAME_MAX_LENGTH]{}, name[16]{};
+        inputLanguage.clear();
+        if (LCIDToLocaleName(MAKELCID(language,SORT_DEFAULT),locale,ARRAYSIZE(locale),0) &&
+            GetLocaleInfoEx(locale, LOCALE_SISO639LANGNAME, name, ARRAYSIZE(name))) {
+            inputLanguage= name; if (!inputLanguage.empty()) CharUpperBuffW(inputLanguage.data(),static_cast<DWORD>(inputLanguage.size()));
+        }
+    }
+    void RefreshStatusValues() {
+        if (statusBars.empty() || gameIdle) return;
+        const HWND panelOwner=GetWindow(controlCenter.Handle(),GW_OWNER);
+        if (controlCenter.IsOpen() && window_layer::Suppressed(panelOwner)) controlCenter.Close();
+        if (statusRead.valid() && statusRead.wait_for(std::chrono::milliseconds(0))==std::future_status::ready) {
+            try { statusSnapshot=statusRead.get(); } catch (...) {}
+        }
+        const auto now=GetTickCount64();
+        if (!statusRead.valid() && (!statusReadAt || now-statusReadAt>=3000)) {
+            statusReadAt=now;
+            try {
+                std::packaged_task<control_center::State()> task([] {
+                    const HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+                    if (FAILED(apartment)) return control_center::State{};
+                    struct Scope { ~Scope(){CoUninitialize();} } guard;
+                    return control_center::ReadStatus();
+                });
+                statusRead=task.get_future();
+                std::thread(std::move(task)).detach();
+            } catch (...) {}
+        }
+        CaptureInputLanguage();
+        for (auto& bar : statusBars) bar->Update(statusSnapshot,inputLanguage);
+    }
+    void ActivateStatus(StatusBarAction action, HWND owner, RECT anchor) {
+        if (!StatusOwner(owner) || stopped || !ready || gameIdle || !CurrentDesktopAcceptsInput()) return;
+        switch(action) {
+        case StatusBarAction::Tray:
+            controlCenter.Close();
+            OpenTrayMenu(owner,{(anchor.left+anchor.right)/2,anchor.bottom},control_center::TrayPlacement::Below,
+                         MonitorFromWindow(owner,MONITOR_DEFAULTTONULL));
+            break;
+        case StatusBarAction::ControlCenter:
+            launchpad.Hide(); collectionPopup.Hide();
+            controlCenter.Toggle(instance,owner,anchor,ControlCenterLook(),dock::Edge::Top); break;
+        case StatusBarAction::Network: OpenOrganizerTarget(L"ms-settings:network-status"); break;
+        case StatusBarAction::Volume: OpenOrganizerTarget(L"ms-settings:sound"); break;
+        case StatusBarAction::Battery: OpenOrganizerTarget(L"ms-settings:powersleep"); break;
+        case StatusBarAction::Input:
+            if (GetAsyncKeyState(VK_LWIN)<0 || GetAsyncKeyState(VK_RWIN)<0 || GetAsyncKeyState(VK_MENU)<0 ||
+                GetAsyncKeyState(VK_CONTROL)<0 || GetAsyncKeyState(VK_SHIFT)<0 || GetAsyncKeyState(VK_SPACE)<0) break;
+            {
+                INPUT input[4]{};
+                for (UINT i=0;i<4;++i) {
+                    input[i].type=INPUT_KEYBOARD;
+                    input[i].ki.wVk=(i==0||i==3)?VK_LWIN:VK_SPACE;
+                    input[i].ki.dwFlags=((i==0||i==3)?KEYEVENTF_EXTENDEDKEY:0)|(i>=2?KEYEVENTF_KEYUP:0);
+                }
+                const UINT sent=SendInput(4,input,sizeof(INPUT));
+                if (sent==1 || sent==3) SendInput(1,&input[3],sizeof(INPUT));
+                else if (sent==2) SendInput(2,&input[2],sizeof(INPUT));
+            }
+            break;
+        case StatusBarAction::Clock: OpenOrganizerTarget(L"ms-settings:dateandtime"); break;
+        }
+    }
+    void RefreshStatusBars() {
+        if (!prefs.statusBar || !prefs.enabled || options.verification || screens.empty()) { if (!statusBars.empty()) StopStatusBars(); return; }
+        std::vector<DisplayMonitor> monitors;
+        if (prefs.statusBarAllDisplays) monitors=screens;
+        else monitors.push_back(screens[Primary(screens)-1]);
+        if (statusBars.size() != monitors.size()) { StopStatusBars(); }
+        for (std::size_t i=0;i<monitors.size();++i) {
+            if (i>=statusBars.size()) statusBars.push_back(std::make_unique<StatusBar>(instance,
+                [this](StatusBarAction action,HWND owner,RECT anchor){ActivateStatus(action,owner,anchor);}));
+            statusBars[i]->Configure(monitors[i],prefs.statusBarReserve);
+        }
+        if (!gameIdle && helper && !statusTimerActive) statusTimerActive=SetTimer(helper,StatusTimer,1000,nullptr)!=0;
+        RefreshStatusValues();
     }
     bool DragHover(POINT point) {
         for (std::size_t slot = 0; slot < projected.size(); ++slot) {
@@ -626,6 +737,7 @@ struct DockSession::Impl {
             {"reflectionRatio", prefs.reflectionRatio}, {"reflectionTransparency", prefs.reflectionTransparency},
             {"systemTray", dock::SystemTrayAvailable && prefs.controlCenter},
             {"showNotificationArea", prefs.showNotificationArea},
+            {"statusBar",prefs.statusBar},{"statusBarReserve",prefs.statusBarReserve},{"statusBarAllDisplays",prefs.statusBarAllDisplays},
             {"replaceTaskbar",prefs.replaceTaskbar}, {"reserveWorkArea",prefs.reserveWorkArea}, {"summonEnabled",prefs.summonEnabled}, {"summonShortcutCode",prefs.summonShortcutCode},
             {"summonMode",dock::SummonModeName(prefs.summonMode)},
             {"summonHotkeyRegistered",summonHotkeyRegistered},
@@ -831,6 +943,7 @@ struct DockSession::Impl {
                 BindLegacyScreen();
             }
         }
+        RefreshStatusBars();
         auto desired = Targets();
         if (desired.empty()) {
             diag::Log("dock", "restore: no display available");
@@ -874,7 +987,7 @@ struct DockSession::Impl {
             }
         }
         UpdateIcons();
-        if (prefs.controlCenter) controlCenter.Prewarm(instance, ActiveDock().Handle(), ControlCenterLook());
+        if (prefs.controlCenter && !controlCenter.IsOpen()) controlCenter.Prewarm(instance, ActiveDock().Handle(), ControlCenterLook());
         return FinishLayout(true, inventoryChanged);
     }
     bool FullscreenEdgeOptIn() const { return prefs.summonMode == dock::SummonMode::EdgeFullscreen; }
@@ -1199,6 +1312,7 @@ struct DockSession::Impl {
             }
             return 0;
         }
+        if (self && message == WM_TIMER && w == StatusTimer) { self->RefreshStatusValues(); return 0; }
         if (self && message == WM_TIMER && w == TrayMenuTimer) { self->PollTrayMenu(); return 0; }
         if (self && message == WM_TIMER && w == MotionTimer) {
             self->PollMotion();
@@ -1333,6 +1447,9 @@ struct DockSession::Impl {
         FinishMotionStart();
         for (std::size_t i=0;i<projected.size();++i) docks[i]->RefreshDesktopLayer();
         if (idle) {
+            KillTimer(helper,StatusTimer);
+            statusTimerActive=false;
+            controlCenter.Close();
             KillTimer(helper,PollTimer);
             KillTimer(helper,SettleTimer);
             KillTimer(helper,PrepareTimer);
@@ -1549,7 +1666,7 @@ struct DockSession::Impl {
         KillTimer(helper, TrayMenuTimer);
         auto menu = std::move(*pendingTray);
         pendingTray.reset();
-        if (stopped || !ready || !UseMenuOwner(menu.owner)) return;
+        if (stopped || !ready || (!StatusOwner(menu.owner) && !UseMenuOwner(menu.owner))) return;
         std::vector<control_center::TrayApp> apps;
         try { apps = menu.apps.get(); } catch (...) {}
         if (apps.empty()) {
@@ -1582,7 +1699,7 @@ struct DockSession::Impl {
         trayMenuOpen = false;
         DestroyMenu(root);
         if (IsWindow(menu.owner)) PostMessageW(menu.owner, WM_NULL, 0, 0);
-        if (stopped || !ready || !UseMenuOwner(menu.owner)) return;
+        if (stopped || !ready || (!StatusOwner(menu.owner) && !UseMenuOwner(menu.owner))) return;
         if (selection == 1) {
             RunTrayAction([anchor=menu.anchor, placement=menu.placement, monitor=menu.monitor] {
                 return control_center::ToggleTrayOverflow(anchor, placement, monitor);
@@ -2315,6 +2432,12 @@ struct DockSession::Impl {
             case PageCommand::DockReplaceTaskbarOff: next.replaceTaskbar = false; break;
             case PageCommand::DockReserveWorkAreaOn: next.reserveWorkArea = true; break;
             case PageCommand::DockReserveWorkAreaOff: next.reserveWorkArea = false; break;
+            case PageCommand::DockStatusBarOn: next.statusBar = true; break;
+            case PageCommand::DockStatusBarOff: next.statusBar = false; break;
+            case PageCommand::DockStatusBarReserveOn: next.statusBarReserve = true; break;
+            case PageCommand::DockStatusBarReserveOff: next.statusBarReserve = false; break;
+            case PageCommand::DockStatusBarAllDisplaysOn: next.statusBarAllDisplays = true; break;
+            case PageCommand::DockStatusBarAllDisplaysOff: next.statusBarAllDisplays = false; break;
             case PageCommand::DockSummonEnable: next.summonEnabled = true; break;
             case PageCommand::DockSummonDisable: next.summonEnabled = false; break;
             case PageCommand::DockSummonShortcutMode: next.summonMode = dock::SummonMode::Shortcut; break;
