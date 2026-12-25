@@ -37,6 +37,8 @@ struct StatusBar::Impl {
     DockAppBar reservation;
     DisplayMonitor display;
     bool reserve = false, layingOut = false, queued = false, dark = true, en = false;
+    bool regionReady = false, lastRegionReserve = false;
+    LONG regionWidth = 0, regionHeight = 0;
     unsigned dpi = 96;
     HFONT font = nullptr;
     control_center::State state{};
@@ -50,6 +52,7 @@ struct StatusBar::Impl {
         if (window) { DestroyWindow(window); window = nullptr; }
         if (font) { DeleteObject(font); font = nullptr; }
         cells.clear();
+        regionReady=false;
     }
     bool Create(const RECT& bounds) {
         WNDCLASSW wc{};
@@ -104,6 +107,16 @@ struct StatusBar::Impl {
         } else {
             reservation.Reset();
             target.bottom = target.top + height;
+        }
+        const LONG width=target.right-target.left, thickness=target.bottom-target.top;
+        if (!regionReady || regionWidth!=width || regionHeight!=thickness || lastRegionReserve!=reserve) {
+            // Floating mode is a narrow status area: leave the entire central
+            // strip physically transparent to the existing Dynamic Island.
+            // Reserved mode remains a continuous full-width menu bar.
+            const HRGN region=reserve?nullptr:CreateRectRgn(width*3/5,0,width,thickness);
+            if (!reserve && !region) return finish(false);
+            if (!SetWindowRgn(window,region,TRUE)) { if(region)DeleteObject(region); return finish(false); }
+            regionReady=true; lastRegionReserve=reserve; regionWidth=width; regionHeight=thickness;
         }
         RECT previous{};
         GetWindowRect(window, &previous);
