@@ -66,6 +66,7 @@ struct TaskbarSession::Impl {
             {"transparentTaskbar", p.transparentTaskbar}, {"autoHideTaskbar", p.autoHideTaskbar},
             {"hideBehavior", p.hideBehavior == taskbar::HideBehavior::FullyHidden ? "fully-hidden" : "auto-hide"},
             {"running", status.state.running}, {"applying", status.applying},
+            {"discoverRetryPending", status.discoverRetryPending},
             {"pendingRecovery", status.state.pendingRecovery}, {"taskbars", status.state.taskbars},
             {"hideApplied", status.state.hideApplied}, {"effectiveAutoHide", status.state.effectiveAutoHide},
             {"fullyHidden", status.state.fullyHidden}, {"autoHideDemand", status.state.autoHideDemand},

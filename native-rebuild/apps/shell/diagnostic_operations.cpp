@@ -67,8 +67,8 @@ void DiagnosticOperations::Record(std::string_view bytes) {
     message["action"]="configure";
     const auto error=message.value("error",std::string{});
     const auto result=message.value("result",std::string{});
-    const bool completed=!error.empty()||result=="failed"||result=="cancelled"||message.value("saved",false)||
-        (module=="taskbar"&&!message.value("applying",false)&&!message.value("pendingRecovery",false));
+    const bool completed=!message.value("discoverRetryPending",false)&&(!error.empty()||result=="failed"||result=="cancelled"||message.value("saved",false)||
+        (module=="taskbar"&&!message.value("applying",false)&&!message.value("pendingRecovery",false)));
     collector_.RecordMessage(message);
     if(completed) {
         collector_.CompleteOperation(pending->second,"completed",module,"configure");

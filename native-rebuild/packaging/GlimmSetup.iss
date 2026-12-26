@@ -81,6 +81,8 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Root: HKCU; Subkey: "Software\GlazeNook"; ValueType: string; ValueName: "DataDirectory"; ValueData: "{code:DefaultDataDirectory}"; Flags: createvalueifdoesntexist; Check: ShouldSetDefaultDataDirectory
 Root: HKCU; Subkey: "Software\GlazeNook"; ValueType: string; ValueName: "InstalledDirectory"; ValueData: "{app}"; Flags: uninsdeletevalue
 
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\Starfie1d.Glimm"; ValueType: string; ValueName: "DisplayName"; ValueData: "Glimm"; Flags: uninsdeletevalue uninsdeletekeyifempty
+
 [Dirs]
 ; Existing user data beside older binaries is intentionally untouched.
 Name: "{code:DefaultDataDirectory}"; Flags: uninsneveruninstall; Check: ShouldSetDefaultDataDirectory
@@ -89,8 +91,8 @@ Name: "{code:DefaultDataDirectory}"; Flags: uninsneveruninstall; Check: ShouldSe
 Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; Flags: unchecked
 
 [Icons]
-Name: "{userprograms}\Glimm"; Filename: "{app}\Glimm.exe"; WorkingDir: "{app}"; AppUserModelID: "Starfie1d.GlazeNook"
-Name: "{userdesktop}\Glimm"; Filename: "{app}\Glimm.exe"; WorkingDir: "{app}"; Tasks: desktopicon; AppUserModelID: "Starfie1d.GlazeNook"
+Name: "{userprograms}\Glimm"; Filename: "{app}\Glimm.exe"; WorkingDir: "{app}"; AppUserModelID: "Starfie1d.Glimm"
+Name: "{userdesktop}\Glimm"; Filename: "{app}\Glimm.exe"; WorkingDir: "{app}"; Tasks: desktopicon; AppUserModelID: "Starfie1d.Glimm"
 
 [Run]
 Filename: "{app}\Glimm.exe"; WorkingDir: "{app}"; Description: "{cm:LaunchGlimm}"; Flags: postinstall nowait skipifsilent
@@ -138,9 +140,30 @@ begin
   Result := CompareText(Copy(Command, Quote + 2, Length(Command)), ' --tray-only') = 0;
 end;
 
+procedure RemoveRetiredNotificationRecord;
+const
+  Key = 'Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Starfie1d.GlazeNook';
+var
+  Values, Subkeys: TArrayOfString;
+  I: Integer;
+begin
+  // Keep any personal notification settings; remove only the old identity
+  // delivery bookkeeping, never unrelated records.
+  if not RegGetValueNames(HKCU, Key, Values) then Exit;
+  if not RegGetSubkeyNames(HKCU, Key, Subkeys) then Exit;
+  if GetArrayLength(Subkeys) <> 0 then Exit;
+  for I := 0 to GetArrayLength(Values) - 1 do
+    if (CompareText(Values[I], 'LastNotificationAddedTime') <> 0) and
+       (CompareText(Values[I], 'PeriodicNotificationCount') <> 0) then Exit;
+  for I := 0 to GetArrayLength(Values) - 1 do
+    RegDeleteValue(HKCU, Key, Values[I]);
+  RegDeleteKeyIfEmpty(HKCU, Key);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then Exit;
+  RemoveRetiredNotificationRecord;
   if IsOwnedRunCommand then
     RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'GlazeNook',
       '"' + ExpandConstant('{app}\Glimm.exe') + '" --tray-only');

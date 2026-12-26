@@ -304,6 +304,13 @@ void ApplyTaskbarRuntimeState(SelfCheck& check, const nlohmann::json& modules) {
     const bool hideApplied = hiding && flag("hideApplied") && flag("effectiveAutoHide");
     const auto hideDetail = flag("fullyHidden") ? "任务栏完全隐藏已应用" :
         flag("autoHideDemand") && !flag("autoHideTaskbar") ? "Dock 请求的任务栏自动隐藏已应用" : "任务栏自动隐藏已应用";
+    if (error == "discover" && flag("discoverRetryPending")) {
+        if (check.status == CheckStatus::Ok) {
+            check.status = CheckStatus::Unknown;
+            check.detail = "正在等待 Windows 任务栏就绪";
+        }
+        return;
+    }
     if (!error.empty() || (flag("pendingRecovery") && !flag("applying"))) {
         const auto detail = error == "core-access-denied"
             ? "任务栏透明服务接入系统任务栏时被拒绝访问（0x80070005），已停止自动重试"

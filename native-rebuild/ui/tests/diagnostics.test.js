@@ -65,6 +65,18 @@ test("任务栏诊断保留实际效果与独立隐藏证据，不把待确认�
   assert.ok(report.mismatches.some(item=>item.actual==='effect-unconfirmed'&&item.confidence==='suspected'));
 });
 
+test("任务栏发现重试保留证据，耗尽后才记录错误", () => {
+  const recorder=createDiagnosticsRecorder({storage:storage(),now:()=>1700000000000});
+  const message={type:'taskbar-state',enabled:true,running:false,transparentTaskbar:true,error:'discover',effectStatus:'pending'};
+  recorder.record({...message,discoverRetryPending:true});
+  assert.equal(recorder.health()['taskbar-state'].error,'discover');
+  assert.equal(recorder.list().length,0);
+  assert.equal(recorder.mismatches().length,0);
+  recorder.record({...message,discoverRetryPending:false,effectStatus:'failed'});
+  assert.ok(recorder.list().some(event=>event.details.error==='discover'));
+  assert.ok(recorder.mismatches().some(item=>item.actual==='background-apply-failed'));
+});
+
 test("原生诊断快照保留效果不一致证据并对重复事件去重", () => {
   let tick = 1700000000000;
   const recorder = createDiagnosticsRecorder({

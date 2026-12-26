@@ -40,7 +40,7 @@ struct TaskbarRuntime::Impl {
         else { status.state.error = paths.allowSystemEffects ? taskbar::Error::Unsupported : taskbar::Error::SystemEffectsDisabled; status.loaded = taskbar::LoadState::Failed; }
     }
     ~Impl() { Shutdown(); }
-    void Publish(bool exiting = false, std::optional<taskbar::Error> error = {}) {
+    void Publish(bool exiting = false, std::optional<taskbar::Error> error = {}, bool discoverRetryPending = false) {
         Notify callback;
         const auto nextState = controller->Snapshot();
         taskbar::TransparencyStatus transparency;
@@ -56,14 +56,15 @@ struct TaskbarRuntime::Impl {
                 transparency = port->Transparency();
                 if (transparency.effectStatus == "inactive") transparency.effectStatus = "initializing";
             }
-            if (nextState.error != taskbar::Error::None && !nextState.running && transparency.effectStatus != "applied")
+            if (discoverRetryPending) transparency.effectStatus = "pending";
+            else if (nextState.error != taskbar::Error::None && !nextState.running && transparency.effectStatus != "applied")
                 transparency.effectStatus = "failed";
         }
         {
             std::lock_guard<std::mutex> lock(mutex);
             auto next = controller->Snapshot(); if (error) next.error = *error;
             const bool applying = pending.has_value();
-            if (!Equal(status.state, next) || !Equal(status.transparency, transparency) || status.applying != applying || exiting) {
+            if (!Equal(status.state, next) || !Equal(status.transparency, transparency) || status.applying != applying || status.discoverRetryPending != discoverRetryPending || exiting) {
                 status.state = next; status.loaded = controller->Loaded();
                 if (!Equal(status.transparency, transparency)) {
                     diag::Log("taskbar-effect", "status=" + transparency.effectStatus + " stage=" + transparency.stage +
@@ -74,7 +75,7 @@ struct TaskbarRuntime::Impl {
                         " applied=" + std::to_string(transparency.appliedTaskbars));
                 }
                 status.transparency = std::move(transparency);
-                status.applying = applying; ++status.revision; callback = notify;
+                status.applying = applying; status.discoverRetryPending = discoverRetryPending; ++status.revision; callback = notify;
             }
             if (exiting) status.worker = false;
         }
@@ -180,8 +181,10 @@ struct TaskbarRuntime::Impl {
             }
             const std::optional<taskbar::Error> watchError = watchFailed && ok && wantsActive
                 ? std::optional<taskbar::Error>{taskbar::Error::Watch} : std::nullopt;
-            Publish(false, watchError);
             const auto state = controller->Snapshot();
+            const bool discoverRetryPending = !watchFailed && !ok && state.error == taskbar::Error::Discover &&
+                failures < 6 && (state.active || state.pendingRecovery);
+            Publish(false, watchError, discoverRetryPending);
             {
                 std::lock_guard<std::mutex> lock(mutex);
                 if (stopped || pending || pendingDemand) continue;

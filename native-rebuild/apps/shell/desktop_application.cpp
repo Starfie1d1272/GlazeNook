@@ -1103,6 +1103,18 @@ struct DesktopApplication::State {
         input.modules=ModuleStates();
         return input;
     }
+    static bool StartupTaskbarPending(const nlohmann::json& state) {
+        return state.value("applying",false)||state.value("discoverRetryPending",false);
+    }
+    void MaybeStartStartupCheck() {
+        if(!startupCheckPending||exiting||diagnosticJobs.Running())return;
+        auto input=DiagnosticInput({});
+        const auto state=input.modules.value("taskbar-state",nlohmann::json::object());
+        if(StartupTaskbarPending(state))return;
+        startupCheckError=state.value("error",std::string{});
+        startupCheckPending=false;
+        diagnosticJobs.Start(DiagnosticJob::StartupCheck,std::move(input),thread);
+    }
     void CreateReport(const std::string& note){StartDiagnosticJob(DiagnosticJob::Report,note);}
     void StartDiagnosticJob(DiagnosticJob kind,const std::string& note) {
         const bool page=kind!=DiagnosticJob::StartupCheck;
@@ -1166,10 +1178,16 @@ struct DesktopApplication::State {
             LogChecks(result->checks);
             PostReportState({{"status","done"},{"action","self-check"},{"checks",SelfChecksJson(result->checks)}});
             return;
-        case DiagnosticJob::StartupCheck:
+        case DiagnosticJob::StartupCheck: {
+            const auto state=nlohmann::json::parse(Utf8(taskbar.State()));
+            if(StartupTaskbarPending(state)||state.value("error",std::string{})!=startupCheckError) {
+                startupCheckPending=true;
+                return;
+            }
             LogChecks(result->checks);
             NotifyChecks(result->checks);
             return;
+        }
         }
     }
     void OpenLogFolder() {
@@ -1303,6 +1321,7 @@ struct DesktopApplication::State {
         if (!exiting) window.SetGameCovered(managerCovered);
         DrainMaterialCapturePermission();
         DrainReport();
+        MaybeStartStartupCheck();
         if(!BuiltInMusicEnabled()) {
             FeedMusicWidgets({});
             return;
@@ -1478,7 +1497,8 @@ struct DesktopApplication::State {
         diagnosticTray=trayAvailable?&tray:nullptr;
         // The tray window lives on this UI thread: it answers the hang probe.
         if(trayAvailable&&!options.verification)lume::platform::windows::diag::StartHangWatch(tray.Window());
-        if(trayAvailable&&!options.verification)StartDiagnosticJob(DiagnosticJob::StartupCheck,{});
+        startupCheckPending=trayAvailable&&!options.verification;
+        MaybeStartStartupCheck();
         if(!options.initialLoginCallback.empty()) {
             account.HandleCallback(options.initialLoginCallback);
             options.initialLoginCallback.clear();Open(ManagerPage::Account);
@@ -1612,6 +1632,8 @@ struct DesktopApplication::State {
     bool islandWeatherConsumer=false,calendarWeatherConsumer=false;
     std::map<std::string,std::string> tracedStates;
     DiagnosticJobSession diagnosticJobs;
+    bool startupCheckPending=false;
+    std::string startupCheckError;
     DesktopServiceLifecycle lifecycle;
 };
 DesktopApplication::DesktopApplication(HINSTANCE instance,DesktopApplicationOptions options):state_(std::make_unique<State>(instance,std::move(options))){}

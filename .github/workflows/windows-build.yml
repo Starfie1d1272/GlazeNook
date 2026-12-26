@@ -94,7 +94,7 @@ jobs:
           '@ | Add-Content $build -Encoding ascii
           }
           @'
-          "%GLIMM_CMAKE%" --build --preset windows-release --target lume-taskbar-controller-test lume-taskbar-port-test lume-taskbar-visibility-test lume-taskbar-runtime-test lume-dock-model-test lume-desktop-icons-runtime-test lume-native-calendar-window-test lume-material-studio-shader-test lume-calendar-controller-test lume-calendar-preferences-codec-test || exit /b 1
+          "%GLIMM_CMAKE%" --build --preset windows-release --target lume-diagnostic-report-test lume-taskbar-controller-test lume-taskbar-port-test lume-taskbar-visibility-test lume-taskbar-runtime-test lume-dock-model-test lume-desktop-icons-runtime-test lume-native-calendar-window-test lume-material-studio-shader-test lume-calendar-controller-test lume-calendar-preferences-codec-test || exit /b 1
           '@ | Add-Content $build -Encoding ascii
           & $build
           exit $LASTEXITCODE
@@ -121,7 +121,7 @@ jobs:
         shell: pwsh
         run: |
           $ctest = Join-Path (Split-Path $env:GLIMM_CMAKE) 'ctest.exe'
-          & $ctest --test-dir ../build-artifacts/native-rebuild/release --output-on-failure --no-tests=error -R '^lume-(taskbar-(controller|port|visibility|runtime)|dock-model|desktop-icons-runtime|calendar-display-restore|calendar-controller|calendar-preferences-codec|material-studio-shader)-test$'
+          & $ctest --test-dir ../build-artifacts/native-rebuild/release --output-on-failure --no-tests=error -R '^lume-(diagnostic-report|taskbar-(controller|port|visibility|runtime)|dock-model|desktop-icons-runtime|calendar-display-restore|calendar-controller|calendar-preferences-codec|material-studio-shader)-test$'
           exit $LASTEXITCODE
       - name: Render light and dark calendar foregrounds
         shell: pwsh

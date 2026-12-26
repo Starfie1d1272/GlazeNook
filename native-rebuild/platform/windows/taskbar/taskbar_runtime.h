@@ -9,6 +9,7 @@ struct TaskbarRuntimeStatus {
     taskbar::Status state;
     taskbar::LoadState loaded = taskbar::LoadState::Fresh;
     bool applying = false;
+    bool discoverRetryPending = false;
     bool worker = false;
     std::uint64_t revision = 0;
     taskbar::TransparencyStatus transparency;

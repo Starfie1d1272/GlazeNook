@@ -11,6 +11,9 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or !$env:RUNNER_TEMP) {
 }
 $productKey = 'HKCU:\Software\GlazeNook'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$oldNotifyKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Starfie1d.GlazeNook'
+$newIdentityKey = 'HKCU:\Software\Classes\AppUserModelId\Starfie1d.Glimm'
+if ((Test-Path $oldNotifyKey) -or (Test-Path $newIdentityKey)) { throw 'Existing notification identity: refusing fixture.' }
 if (Test-Path $productKey) { throw 'Existing Glimm profile: refusing fixture.' }
 if ((Get-ItemProperty -LiteralPath $runKey -Name GlazeNook -ErrorAction SilentlyContinue).GlazeNook) {
     throw 'Existing Glimm startup entry: refusing fixture.'
@@ -47,7 +50,12 @@ function Assert-Payload {
     }
 }
 try {
+    New-Item -Path $oldNotifyKey -Force | Out-Null
+    New-ItemProperty -Path $oldNotifyKey -Name PeriodicNotificationCount -Value 2 -PropertyType DWord | Out-Null
     Invoke-Setup
+    if ((Test-Path $oldNotifyKey) -or (Get-ItemProperty -LiteralPath $newIdentityKey).DisplayName -ne 'Glimm') {
+        throw 'Legacy notification bookkeeping was not replaced with Glimm identity.'
+    }
     Assert-Payload
     if ((Get-ItemProperty -LiteralPath $productKey).DataDirectory -ne $profile) {
         throw 'Existing profile path was not preserved.'
@@ -59,8 +67,11 @@ try {
     $marker = Join-Path $program 'user-owned.txt'
     Set-Content -LiteralPath $marker -Value 'must survive upgrade and uninstall'
     New-ItemProperty -Path $runKey -Name GlazeNook -Value ('"' + $exe + '" --tray-only') -PropertyType String -Force | Out-Null
+    New-Item -Path $oldNotifyKey -Force | Out-Null
+    New-ItemProperty -Path $oldNotifyKey -Name Enabled -Value 0 -PropertyType DWord | Out-Null
     # Installed directory and registered startup persist through upgrade.
     Invoke-Setup
+    if ((Get-ItemProperty -LiteralPath $oldNotifyKey).Enabled -ne 0) { throw 'Personal notification setting removed.' }
     Assert-Payload
     if (!(Test-Path -LiteralPath $marker) -or (Get-FileHash -LiteralPath $sentinel).Hash -ne $originalHash) {
         throw 'Upgrade altered user files.'
@@ -94,6 +105,7 @@ try {
     }
     Write-Output 'PASS: actual setup, complete payload, upgrade, recovery guard, native startup cleanup and data preservation.'
 } finally {
+    Remove-Item -LiteralPath $oldNotifyKey,$newIdentityKey -Force -Recurse -ErrorAction SilentlyContinue
     Remove-ItemProperty -LiteralPath $runKey -Name GlazeNook -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $productKey -Force -Recurse -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $root -Force -Recurse -ErrorAction SilentlyContinue

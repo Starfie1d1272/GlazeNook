@@ -305,6 +305,18 @@ void RetryRegression(const TaskbarPaths& paths) {
         Check(Wait([&] { return state.starts == 3; }, 700), "Explorer restart notification permits an immediate retry");
         Check(runtime.Shutdown() && !state.autoHide, "failed startup still restores independent auto-hide ownership");
     }
+    {
+        Files files; Shared state; state.startError = Error::Discover;
+        TaskbarRuntime runtime(paths, {}, &files,
+            [&](const auto&, const auto& cancel) { return std::make_unique<Port>(state, cancel); });
+        Check(runtime.Apply(on) && Wait([&] { return runtime.Snapshot().discoverRetryPending; }),
+              "discovery failure with scheduled retry is pending");
+        Check(runtime.Snapshot().transparency.effectStatus == "pending", "discovery retry is not a failed effect");
+        state.startError = Error::None;
+        Check(Wait([&] { return runtime.Snapshot().state.running && !runtime.Snapshot().discoverRetryPending; }, 1800),
+              "successful discovery clears retry state");
+        Check(runtime.Shutdown(), "discovery fixture restores independently");
+    }
     for (const auto failure : {Error::FrameworkInstall, Error::CoreAccessDenied, Error::CoreRestartRequired,
                                Error::CoreFailure, Error::CoreAttachTimeout}) {
         Files files; Shared state; state.startError = failure;

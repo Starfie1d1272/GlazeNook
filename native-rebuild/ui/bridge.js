@@ -293,7 +293,7 @@ function validDiagnosticsEvent(value) {
     (value.status === undefined || /^[A-Za-z0-9_.:-]{0,96}$/.test(value.status));
 }
 function validDiagnosticsHealth(value) {
-  const booleans=["enabled","running","visible","loaded","layersVisible","transparentTaskbar","autoHideTaskbar","applying","pendingRecovery",
+  const booleans=["enabled","running","visible","loaded","layersVisible","transparentTaskbar","autoHideTaskbar","applying","pendingRecovery","discoverRetryPending",
     "playerAvailable","pauseFullscreen","loading","hasWeather"];
   const counts=["visibleItems","pinned","added","taskbars","desktops","autoHidden","pendingRestores","count","hosts","hooks","pendingCleanup"];
   if (!exactKeys(value, [], ["at","status","result","error","action","mode","loadStatus",
@@ -419,9 +419,9 @@ export function validHostMessage(m) {
     return exactKeys(m,['version','type','enabled','running','transparentTaskbar','autoHideTaskbar','hideBehavior',
       'applying','pendingRecovery','taskbars','mode','error','loadStatus','revision'],
       ['effectStatus','taskbarType','stage','hresult','registeredTaskbars','backgrounds','appliedTaskbars',
-        'hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand','transparencyRequested']) &&
+        'hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand','transparencyRequested','discoverRetryPending']) &&
       ['enabled','running','transparentTaskbar','autoHideTaskbar','applying','pendingRecovery'].every(key=>typeof m[key]==='boolean') &&
-      ['hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand','transparencyRequested'].every(key=>!Object.hasOwn(m,key)||typeof m[key]==='boolean') &&
+      ['hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand','transparencyRequested','discoverRetryPending'].every(key=>!Object.hasOwn(m,key)||typeof m[key]==='boolean') &&
       (!Object.hasOwn(m,'effectStatus')||['inactive','initializing','applied','pending','failed'].includes(m.effectStatus)) &&
       (!Object.hasOwn(m,'taskbarType')||['unknown','classic','mixed','xaml'].includes(m.taskbarType)) &&
       (!Object.hasOwn(m,'stage')||(typeof m.stage==='string'&&m.stage.length<=96)) &&
