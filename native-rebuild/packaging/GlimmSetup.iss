@@ -141,12 +141,12 @@ begin
 end;
 
 procedure RemoveRetiredNotificationRecord;
-const
-  Key = 'Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Starfie1d.GlazeNook';
 var
+  Key: String;
   Values, Subkeys: TArrayOfString;
   I: Integer;
 begin
+  Key := 'Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Starfie1d.GlazeNook';
   // Keep any personal notification settings; remove only the old identity
   // delivery bookkeeping, never unrelated records.
   if not RegGetValueNames(HKCU, Key, Values) then Exit;
