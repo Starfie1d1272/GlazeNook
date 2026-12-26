@@ -39,7 +39,7 @@ void DrawCountdown(WidgetCanvas& c,float width,float height,const countdown::Rea
     const float design=CountdownIsSquare(style)?152.f:320.f;
     const float k=std::clamp(std::min(width/design,height/152),.45f,4.f);
     const Frame f{k,(width-design*k)/2,(height-152*k)/2};
-    const auto rgb=static_cast<std::uint32_t>(look.color),accent=static_cast<std::uint32_t>(look.accent);
+    const auto rgb=look.customColor ? static_cast<std::uint32_t>(look.color) : c.defaultInk,accent=static_cast<std::uint32_t>(look.accent);
     const float a=static_cast<float>(look.alpha)/255,aa=static_cast<float>(look.accentAlpha)/255;
     const auto title=Wide(r.title),lead=CountdownLead(r);
     const bool today=r.set&&r.days==0&&!r.countUp;

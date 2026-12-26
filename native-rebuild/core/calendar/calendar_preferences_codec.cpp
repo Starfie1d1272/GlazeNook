@@ -42,11 +42,13 @@ bool ReadProfile(Reader& reader, Profile& profile, Appearance& appearance, unsig
         else if (key == "material") { flag = 32; if (!ReadMaterial(reader,appearance.material)) return false; }
         else if (key == "textColor") { flag = 64; if (!ReadColor(reader,appearance.textColor)) return false; }
         else if (key == "highlightColor") { flag = 128; if (!ReadColor(reader,appearance.highlightColor)) return false; }
+        else if (key == "customText") { flag = 512; if (!reader.Boolean(appearance.customText)) return false; }
         else if (key == "panelColor") { flag = 256; if (!ReadColor(reader,appearance.panelColor)) return false; }
         else return false;
         if (seen & flag) return false;
         seen |= flag;
     } while (reader.Take(','));
+    if (seen == (kProfileFields | 512)) seen = kProfileFields;
     return reader.Take('}') && (seen == kGeometryFields || seen == kProfileFields) && ValidProfile(profile);
 }
 bool ReadProfiles(Reader& reader, Preferences& value, std::array<unsigned,kThemeCount>& fields) {
@@ -216,7 +218,8 @@ bool CalendarPreferencesCodec::Encode(const Preferences& value, std::string& out
             std::to_string(p.x) + ",\"y\":" + std::to_string(p.y) + ",\"width\":" + std::to_string(p.width) +
             ",\"height\":" + std::to_string(p.height) + ",\"hasPosition\":" + (p.hasPosition ? "true" : "false") +
             ",\"material\":\"" + std::string(MaterialName(a.material)) + "\",\"textColor\":\"" + FormatRgba(a.textColor) +
-            "\",\"highlightColor\":\"" + FormatRgba(a.highlightColor) + "\",\"panelColor\":\"" + FormatRgba(a.panelColor) + "\"}";
+            "\",\"highlightColor\":\"" + FormatRgba(a.highlightColor) + "\",\"panelColor\":\"" + FormatRgba(a.panelColor) + "\"" +
+            (a.customText ? ",\"customText\":true}" : "}");
     }
     text += "}}";
     out = std::move(text);

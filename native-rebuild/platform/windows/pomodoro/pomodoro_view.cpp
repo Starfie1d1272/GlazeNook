@@ -61,7 +61,7 @@ void DrawPomodoro(WidgetCanvas& c,float width,float height,const pomodoro::Snaps
                   PomodoroControl hover,PomodoroControl pressed){
     const int style=std::clamp(look.style,1,kPomodoroStyles);
     const auto f=Fit(width,height,style);const float k=f.k;
-    const auto rgb=static_cast<std::uint32_t>(look.color);
+    const auto rgb=look.customColor ? static_cast<std::uint32_t>(look.color) : c.defaultInk;
     const float a=static_cast<float>(look.alpha)/255;
     const bool focus=s.phase==pomodoro::Phase::Focus;
     const auto time=PomodoroTime(s.remaining);

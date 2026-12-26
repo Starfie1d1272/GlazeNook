@@ -166,7 +166,12 @@ bool NativeClockWindow::Paint() {
     if(!window_ || !renderer_ || suspended_) return false;
     SYSTEMTIME time{}; GetLocalTime(&time);
     ClockBitmap bitmap;
-    const auto look=resize_ ? resize_->preview : appearance_;
+    auto look=resize_ ? resize_->preview : appearance_;
+    if(darkInk_ && !look.customColor && material_.State()==WidgetMaterialState::Ready &&
+       (look.material==clock::kMaterialLiquid || look.material==clock::kMaterialFrosted)) {
+        look.customColor=true;
+        look.color=0x19191c;
+    }
     const bool acrylic=look.material==clock::kMaterialAcrylic;
     renderer_->SetGlassScope(glassScope_);
     if(!renderer_->Render(style_,look,time,dpi_,bitmap,true)) return false;
@@ -423,6 +428,9 @@ LRESULT CALLBACK NativeClockWindow::WindowProc(HWND window,UINT message,WPARAM w
         if(wparam==kRefreshTimer) { KillTimer(window,kRefreshTimer); self->Paint(); self->ArmRefreshTimer(); }
         return 0;
     case WM_TIMECHANGE: self->Paint(); self->ArmRefreshTimer(); return 0;
+    case LumeMaterialInkChangedMessage:
+        if(self->darkInk_ != (wparam != 0)) { self->darkInk_ = wparam != 0; self->Paint(); }
+        return 0;
     case LumeMaterialStatusChangedMessage: self->Paint(); return 0;
     case LumeAcrylicChangedMessage:
         if(self->appearance_.material==clock::kMaterialAcrylic) self->Paint();

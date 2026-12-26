@@ -47,6 +47,8 @@ Stored Load(settings::IFileStore& files,const std::string& path){
     if(version<2)style=style==3?2:1;
     if(style<=kPomodoroStyles)stored.look.style=style;
     number("color",0,0xffffff,stored.look.color);number("alpha",0,255,stored.look.alpha);
+    stored.look.customColor=stored.look.color!=0xffffff || stored.look.alpha!=255 ||
+        (json.contains("customColor") && json.at("customColor")==true);
     number("completed",0,10000,stored.completed);number("day",0,3000000,stored.day);
     return stored;
 }
@@ -54,7 +56,7 @@ bool Save(settings::IFileStore& files,const std::string& path,const Stored& stor
     if(path.empty())return true;
     const nlohmann::json json{{"version",2},{"focus",stored.settings.focusMinutes},{"shortBreak",stored.settings.shortBreakMinutes},
         {"longBreak",stored.settings.longBreakMinutes},{"rounds",stored.settings.rounds},{"autoStart",stored.settings.autoStart},
-        {"sound",stored.settings.sound},{"style",stored.look.style},{"color",stored.look.color},{"alpha",stored.look.alpha},
+        {"sound",stored.settings.sound},{"style",stored.look.style},{"color",stored.look.color},{"customColor",stored.look.customColor},{"alpha",stored.look.alpha},
         {"completed",stored.completed},{"day",stored.day}};
     const auto pending=path+".tmp";
     if(files.Write(pending,json.dump())&&files.Rename(pending,path))return true;
@@ -98,7 +100,7 @@ struct PomodoroSession::Impl{
         };
         ports.extra=[this]{return Extra();};
         ports.resetOwn=[this]{
-            auto next=stored;next.settings={};next.look.color=0xffffff;next.look.alpha=255;
+            auto next=stored;next.settings={};next.look.customColor=false;next.look.color=0xffffff;next.look.alpha=255;
             if(!Save(shell.Files(),filePath,next))return false;
             stored=next;timer.Configure(stored.settings,now());shell.Paint();return true;
         };
@@ -221,7 +223,7 @@ struct PomodoroSession::Impl{
         LumeWidgetColor color{static_cast<BYTE>((stored.look.color>>16)&255),static_cast<BYTE>((stored.look.color>>8)&255),
                               static_cast<BYTE>(stored.look.color&255),static_cast<BYTE>(stored.look.alpha)};
         if(!graphics.Ready()||!LumeWidgetColorPicker::Show(owner,color,RGB(255,255,255))||shell.Busy())return shell.State();
-        auto next=stored;next.look.color=(color.red<<16)|(color.green<<8)|color.blue;next.look.alpha=color.alpha;
+        auto next=stored;next.look.customColor=true;next.look.color=(color.red<<16)|(color.green<<8)|color.blue;next.look.alpha=color.alpha;
         const bool saved=Store(next);shell.Paint();return shell.State(true,saved);
     }
     std::function<std::int64_t()> now=[]{return static_cast<std::int64_t>(GetTickCount64());};

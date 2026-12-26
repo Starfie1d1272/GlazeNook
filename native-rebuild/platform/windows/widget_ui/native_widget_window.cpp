@@ -184,6 +184,8 @@ struct NativeWidgetWindow::State {
         else if(!ports.bottom&&!display)canvas->Rounded(pane,radius,0xffffff,!prefs.transparent&&!ports.glass&&ports.hoverPane&&(hover||pressed)?.08f:1.f/255);
         const bool clipped=reveal&&canvas->PushClip(pane);
         if(clipped)canvas->Offset(pane.x,pane.y);
+        canvas->defaultInk = darkInk && !prefs.transparent && !prefs.acrylic && !prefs.solid &&
+            material.State()==WidgetMaterialState::Ready ? 0x19191c : 0xffffff;
         if(ports.draw)ports.draw(*canvas,w,h);
         if(clipped){canvas->Offset(0,0);canvas->PopClip();}
         if(ports.showCloseButton&&(hover||pressed)){
@@ -456,6 +458,9 @@ struct NativeWidgetWindow::State {
                 if(!s->stopping&&s->ports.event)s->ports.event(hwnd,message,w,l);
                 return 0;}
             case WM_DISPLAYCHANGE:s->WorkAreaChanged();return 0;
+            case LumeMaterialInkChangedMessage:
+                if(!s->stopping && s->darkInk!=(w!=0)){s->darkInk=w!=0;s->Paint();}
+                return 0;
             case LumeMaterialStatusChangedMessage:
                 if(!s->stopping){
                     // The first layered foreground may have been submitted
@@ -483,6 +488,7 @@ struct NativeWidgetWindow::State {
     HWND display=nullptr;LayeredSurface displaySurface;WidgetBitmap hitBitmap;bool hitDirty=true;
     bool configuring=false,stopping=false,hover=false,closeHover=false,pressed=false,menu=false,resizing=false;
     bool placementFailed=false;
+    bool darkInk=false;
     bool visibilityKnown=false,contentVisible=false;
 };
 NativeWidgetWindow::NativeWidgetWindow(HINSTANCE instance,std::wstring title,widget::Limits limits,WidgetWindowPorts ports):

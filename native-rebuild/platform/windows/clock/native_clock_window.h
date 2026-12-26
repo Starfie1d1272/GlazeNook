@@ -58,6 +58,7 @@ private:
     std::unique_ptr<WidgetCanvas> acrylicCanvas_;
     WidgetBitmap acrylicBackground_;
     std::uint32_t glassScope_ = 12;  // glass_scope::Clock
+    bool darkInk_ = false;
     WidgetMaterialRuntime material_;
     int attachedMaterial_ = clock::kMaterialNone;
     float attachedRadius_ = 0;

@@ -29,13 +29,15 @@ Stored Load(settings::IFileStore& files,const std::string& path){
     if(const auto found=json.find("yearly");found!=json.end()&&found->is_boolean())stored.event.yearly=found->get<bool>();
     if(const auto found=json.find("countUp");found!=json.end()&&found->is_boolean())stored.event.countUp=found->get<bool>();
     number("style",1,kCountdownStyles,stored.look.style);number("color",0,0xffffff,stored.look.color);number("alpha",0,255,stored.look.alpha);
+    stored.look.customColor=stored.look.color!=0xffffff || stored.look.alpha!=255 ||
+        (json.contains("customColor") && json.at("customColor")==true);
     number("accent",0,0xffffff,stored.look.accent);number("accentAlpha",0,255,stored.look.accentAlpha);
     return stored;
 }
 bool Save(settings::IFileStore& files,const std::string& path,const Stored& stored){
     if(path.empty())return true;
     const nlohmann::json json{{"version",1},{"preset",std::string(countdown::PresetName(stored.event.preset))},{"title",stored.event.title},
-        {"date",stored.event.date},{"yearly",stored.event.yearly},{"countUp",stored.event.countUp},{"style",stored.look.style},{"color",stored.look.color},
+        {"date",stored.event.date},{"yearly",stored.event.yearly},{"countUp",stored.event.countUp},{"style",stored.look.style},{"color",stored.look.color},{"customColor",stored.look.customColor},
         {"alpha",stored.look.alpha},{"accent",stored.look.accent},{"accentAlpha",stored.look.accentAlpha}};
     const auto pending=path+".tmp";
     if(files.Write(pending,json.dump())&&files.Rename(pending,path))return true;
@@ -100,7 +102,7 @@ struct CountdownSession::Impl{
         };
         ports.extra=[this]{return Extra();};
         ports.resetOwn=[this]{
-            auto next=stored;next.look.color=0xffffff;next.look.alpha=255;next.look.accent=CountdownLook{}.accent;next.look.accentAlpha=255;
+            auto next=stored;next.look.customColor=false;next.look.color=0xffffff;next.look.alpha=255;next.look.accent=CountdownLook{}.accent;next.look.accentAlpha=255;
             const bool saved=Store(next);shell.Paint();return saved;
         };
         return ports;
@@ -152,6 +154,7 @@ struct CountdownSession::Impl{
         LumeWidgetColor color{static_cast<BYTE>((rgb>>16)&255),static_cast<BYTE>((rgb>>8)&255),static_cast<BYTE>(rgb&255),static_cast<BYTE>(alpha)};
         if(!graphics.Ready()||!LumeWidgetColorPicker::Show(owner,color,RGB(255,255,255))||shell.Busy())return shell.State();
         auto next=stored;
+        if(!accent)next.look.customColor=true;
         (accent?next.look.accent:next.look.color)=(color.red<<16)|(color.green<<8)|color.blue;
         (accent?next.look.accentAlpha:next.look.alpha)=color.alpha;
         const bool saved=Store(next);shell.Paint();return shell.State(true,saved);

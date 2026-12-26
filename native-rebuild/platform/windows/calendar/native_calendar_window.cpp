@@ -163,6 +163,8 @@ bool NativeCalendarWindow::Paint() {
     const bool acrylic=selection==calendar::Material::Acrylic;
     renderState.materialReady=(selection==calendar::Material::LiquidGlass||
         selection==calendar::Material::FrostedGlass)&&material_.State()==WidgetMaterialState::Ready;
+    auto& appearance=renderPrefs.ActiveAppearance();
+    appearance.textColor=appearance.Foreground(renderState.materialReady && darkInk_);
     picker_.SetMaterialReady(renderState.materialReady);
     renderState.todos=&todos_;renderState.time=todoPort_.time;
     widget_snap::SetEdges(window_,renderState.alignedEdges);
@@ -413,6 +415,9 @@ LRESULT CALLBACK NativeCalendarWindow::WindowProc(HWND w,UINT message,WPARAM wp,
     if(message==widget_corner::Message()){if(IsWindowVisible(w))self->Paint();return 0;}
     if(message==desktop_level::Message()){if(IsWindowVisible(w))desktop_level::Place(w,false);return 0;}
     switch(message) {
+    case LumeMaterialInkChangedMessage:
+        if(self->darkInk_ != (wp != 0)) { self->darkInk_ = wp != 0; self->Paint(); }
+        return 0;
     case LumeMaterialStatusChangedMessage:{self->Paint();const auto callback=self->onMaterialChanged_;if(callback)callback();return 0;}
     case LumeAcrylicChangedMessage:
         if(self->preferences_.MaterialChoice()==calendar::Material::Acrylic)self->Paint();

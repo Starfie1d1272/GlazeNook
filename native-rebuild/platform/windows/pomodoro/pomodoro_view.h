@@ -7,7 +7,7 @@ namespace lume::platform::windows {
 //   1 (320x152 strip) the time as large as the strip allows, two small buttons under it
 //   2 (152x152 square) a title, the time, and a row of start, rounds and reset
 // Everything is drawn in the one colour of the look, white by default.
-struct PomodoroLook { int style=1; int color=0xffffff; int alpha=255; };
+struct PomodoroLook { int style=1; int color=0xffffff; int alpha=255; bool customColor=false; };
 inline constexpr int kPomodoroStyles=2;
 inline constexpr int kPomodoroSquare=152;
 constexpr bool PomodoroIsSquare(int style){return style==2;}

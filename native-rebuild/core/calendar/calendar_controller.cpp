@@ -35,7 +35,7 @@ bool CalendarController::Handle(Action action) {
         break;
     }
     case ActionType::Material: next.ActiveAppearance().material = static_cast<Material>(action.value); break;
-    case ActionType::TextColor: next.ActiveAppearance().textColor = {action.value,action.secondary}; break;
+    case ActionType::TextColor: next.ActiveAppearance().customText = true; next.ActiveAppearance().textColor = {action.value,action.secondary}; break;
     case ActionType::HighlightColor: next.ActiveAppearance().highlightColor = {action.value,action.secondary}; break;
     case ActionType::PanelColor:
         next.ActiveAppearance().panelColor = {action.value,action.secondary};

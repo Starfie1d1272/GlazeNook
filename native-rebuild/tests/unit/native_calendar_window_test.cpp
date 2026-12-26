@@ -643,6 +643,33 @@ int main(int argc,char** argv) {
  try {
     const bool inputProbe=argc==2&&std::string(argv[1])=="--input-probe";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if(argc==2&&std::string(argv[1])=="--glass-ink") {
+        CalendarRenderer renderer;
+        Check(renderer.Initialize(),"initialize calendar renderer");
+        calendar::Preferences prefs;
+        prefs.enabled=true;
+        prefs.theme=calendar::Theme::Island;
+        calendar::CalendarModel model({2026,11,28},prefs.theme);
+        CalendarRenderState view;
+        view.materialReady=true;
+        view.weather={true,false,true,true,15,4,16,3,L"阴"};
+        for(bool bright:{false,true}) {
+            auto look=prefs;
+            look.ActiveAppearance().textColor=prefs.ActiveAppearance().Foreground(bright);
+            CalendarBitmap frame;
+            Check(renderer.Render(look,model,96,frame,view),"render default calendar");
+            unsigned readable=0;
+            for(auto& pixel:frame.pixels) {
+                const unsigned a=pixel>>24;
+                if(a>180 && (bright ? (pixel&255)<60 : (pixel&255)>180)) ++readable;
+                const auto bg=(bright?240u:32u)*(255-a)/255;
+                pixel=0xff000000u | ((pixel&0xffffffu)+bg*0x010101u);
+            }
+            Check(readable>100,"calendar has visible foreground strokes");
+            Save(frame,bright?"calendar-light":"calendar-dark");
+        }
+        return 0;
+    }
     if(argc==2&&std::string(argv[1])=="--display-restore") {
         RunDisplayRestore();std::cout<<"Calendar display restoration passed\n";return 0;
     }

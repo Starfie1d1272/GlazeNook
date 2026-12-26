@@ -23,6 +23,14 @@ void RoundTripAndKeyOrder() {
     p.appearances[3] = {Material::LiquidGlass,{0xff0000,255},{0x00ff00,255},{0x0000ff,255}};
     p.profiles[0] = {-32768,32767,320,240,true}; p.profiles[1] = {400,-200,1440,720,true};
     p.profiles[2] = {90,120,560,300,true}; p.profiles[3] = {30,40,320,320,true};
+    {
+        Preferences white, restored;
+        std::string text;
+        white.ActiveAppearance().customText = true;
+        Expect(codec.Encode(white,text) && codec.Decode(text,restored) &&
+               restored.ActiveAppearance().Foreground(true).rgb == 0xffffff,
+               "explicit white stays white after restart");
+    }
     std::string encoded;
     Expect(codec.Encode(p,encoded), "valid preferences encode");
     Expect(encoded.find("\"version\":6") != std::string::npos && encoded.find("schemaVersion") == std::string::npos,

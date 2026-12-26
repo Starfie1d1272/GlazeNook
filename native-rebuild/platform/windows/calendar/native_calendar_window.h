@@ -77,6 +77,7 @@ private:
     std::unique_ptr<WidgetCanvas> acrylicCanvas_;
     WidgetBitmap acrylicBackground_;
     uint32_t glassScope_=3;  // glass_scope::Calendar until SetGlassScope.
+    bool darkInk_ = false;
     WidgetMaterialRuntime material_;
     std::function<void()> onMaterialChanged_;
     CalendarMonthPicker picker_; CalendarRenderState view_;CalendarSnapState snap_;
