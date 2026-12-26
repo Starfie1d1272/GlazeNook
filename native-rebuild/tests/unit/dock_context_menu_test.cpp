@@ -11,6 +11,7 @@
 #include "platform/windows/organizer/organizer_text.h"
 #include "platform/windows/ui_stall_trace.h"
 #include "platform/windows/widget_ui/desktop_level.h"
+#include "platform/windows/widget_ui/window_layer_policy.h"
 #include "vendor/nlohmann/json.hpp"
 #include <windowsx.h>
 #include <objbase.h>
@@ -125,7 +126,8 @@ LPARAM At(DockSession& session, float x, float y) {
     RECT bar{}, icons{};
     Check(GetWindowRect(Find(L"LumeNativeDesktopDockBar"), &bar) &&
           GetWindowRect(session.Handle(), &icons), "find Dock layers");
-    const double scale = GetDpiForWindow(session.Handle()) / 96.0;
+    // The Dock fits the display and can be smaller than the monitor DPI.
+    const double scale = static_cast<double>(bar.bottom - bar.top) / DockWindow::BarHeight;
     return MAKELPARAM(bar.left - icons.left + static_cast<int>(std::lround(x * scale)),
                      bar.top - icons.top + static_cast<int>(std::lround(y * scale)));
 }
@@ -715,6 +717,7 @@ void Scenario() {
             SendMessageW(helper, WM_HOTKEY, summonHotkeyId, MAKELPARAM(MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_F24));
         };
         const auto summoned = [&] {
+            using namespace lume::platform::windows;
             return window_layer::windows.at(icons).dockSummon == window_layer::DockSummon::Normal;
         };
         Check(topmost(icons) && topmost(bar) && !summoned(), "toolbar needs no summon");
@@ -901,7 +904,7 @@ void Scenario() {
             Pump(400);
             RECT bounds{};
             Check(GetWindowRect(Find(L"LumeNativeDesktopDockBar"), &bounds), "read real Dock bar bounds");
-            const auto expected = DockWindow::Width(currentItems()) * GetDpiForWindow(session.Handle()) / 96.f;
+            const auto expected = DockWindow::Width(currentItems()) * (bounds.bottom - bounds.top) / DockWindow::BarHeight;
             Check(std::abs(bounds.right - bounds.left - expected) <= 2, "real Dock follows manager visibility");
         };
         checkWidth();
