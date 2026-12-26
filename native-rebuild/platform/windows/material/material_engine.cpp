@@ -851,7 +851,7 @@ bool InitializeAndRun(GlassInstance* glass) {
   ComPtr<ID3D11BlendState> overlayBlend;
   // V7 content layer resources (render worker only).
   ComPtr<ID3D11Texture2D> inkSamples;
-  bool inkPending = false, darkInk = false, inkKnown = false;
+  bool inkPending = false, inkDirty = false, darkInk = false, inkKnown = false;
   ULONGLONG nextInkSample = 0;
   ComPtr<ID3D11PixelShader> contentShader;
   ComPtr<ID3D11Buffer> contentConstants;  // b1: x = content alpha multiplier
@@ -1346,7 +1346,10 @@ bool InitializeAndRun(GlassInstance* glass) {
     }
     if (!replacingCanvas && GetTickCount64() >= motionUntil) standbyCanvas.reset();
     const unsigned revision = glass->revision.load();
-    if (presentedFrames >= 2 && GetTickCount64() >= motionUntil && !sceneChanged && !interactionDirty && revision == renderedRevision) {
+    // A move can finish inside the sample interval. Revisit the settled
+    // scene once on the existing idle wake, even if capture has gone quiet.
+    const bool settleInk = inkDirty && !inkPending && GetTickCount64() >= nextInkSample && scene.Presentable();
+    if (!settleInk && presentedFrames >= 2 && GetTickCount64() >= motionUntil && !sceneChanged && !interactionDirty && revision == renderedRevision) {
       // Capture frames and window events wake each consumer independently.
       // Keep a bounded fallback for missed shell events and capture retries.
       // Do not consume the swap-chain semaphore until a frame is needed.
@@ -1513,9 +1516,10 @@ bool InitializeAndRun(GlassInstance* glass) {
     context->CopyResource(frameCanvas->feedTexture.Get(), frameCanvas->backbuffer.Get());
     if (!replacingCanvas) g_glassCaptureRegistry.PublishSurface(frameCanvas->window, feedBounds, frameCanvas->feedView.Get());
     // Sample the rendered glass, never the desktop or the owner's text.
-    // Reuse a 36-byte staging row. No timer or extra presents for sampling.
-    if (!inkPending && lume::material::UsesAutomaticInk(glass->studioScope.load()) &&
-        GetTickCount64() >= nextInkSample && scene.Presentable()) {
+    // Reuse a 36-byte staging row without introducing a polling timer.
+    inkDirty = lume::material::UsesAutomaticInk(glass->studioScope.load()) && scene.Presentable();
+    if (inkDirty && !inkPending && GetTickCount64() >= nextInkSample) {
+      inkDirty = false;
       nextInkSample = GetTickCount64() + 250;
       if (!inkSamples) {
         D3D11_TEXTURE2D_DESC desc{};

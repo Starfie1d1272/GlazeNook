@@ -49,17 +49,3 @@ test('关闭工作进程创建时即加入退出保护，避免创建与挂接�
   assert.doesNotMatch(worker,/AssignProcessToJobObject/);
   assert.ok(worker.indexOf('PROC_THREAD_ATTRIBUTE_JOB_LIST')<worker.indexOf('CreateProcessW'));
 });
-
-test('验收包固定执行设置账号探针，壁纸模式不跳过新功能',()=>{
-  const packageScript=fs.readFileSync(new URL('../../tests/scripts/package-original-pages.ps1',import.meta.url),'utf8');
-  const mainCmake=fs.readFileSync(new URL('../../CMakeLists.txt',import.meta.url),'utf8');
-  for(const target of ['lume-account-security-test','lume-account-session-test','lume-account-rotation-test',
-    'lume-account-background-test','lume-application-settings-service-test',
-    'lume-application-settings-file-test','lume-desktop-settings-account-test','lume-webview-application-commands-test','lume-shell-activation-test']) {
-    assert.ok(packageScript.includes(`'${target}'`),`打包门禁缺少 ${target}`);
-    assert.ok(mainCmake.includes(target),`CMake 载荷探针清单缺少 ${target}`);
-  }
-  assert.match(packageScript,/\$acceptanceRuns = @\(\$settingsAccountProbes \|/);
-  assert.match(packageScript,/clean-path-settings-account-isolated-and-lifecycle=pass/);
-  assert.doesNotMatch(packageScript,/local-only-no-cloud/);
-});

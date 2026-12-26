@@ -42,7 +42,7 @@ const integerIn = (value,min,max) => Number.isSafeInteger(value) && value>=min &
 const hexColor = value => typeof value === "string" && /^#[0-9a-f]{6}$/.test(value);
 // Which widget of its kind a state describes, and how many are on the desktop.
 // "1".."count": a widget's style as the page's select sends it.
-const styleIn = (value,count) => typeof value==="string" && /^[1-9]d?$/.test(value) && Number(value)<=count;
+const styleIn = (value,count) => typeof value==="string" && /^[1-9][0-9]?$/.test(value) && Number(value)<=count;
 const pomodoroStyleCount = 2, countdownStyleCount = 3;
 const countdownPresets = ["custom","newYear","springFestival","labourDay","dragonBoat","midAutumn","nationalDay","christmas"];
 const organizerMaxCollections = 64;
