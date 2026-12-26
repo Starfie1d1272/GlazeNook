@@ -5,7 +5,7 @@ namespace lume::platform::windows {
 // Worker-owned event listener. No timers or polling; Stop releases both hooks.
 class TaskbarWatch final {
 public:
-    enum class Change { None, Appearance, Environment };
+    enum class Change { None, Appearance, ShellReadyCandidate, Environment };
     ~TaskbarWatch();
     bool Start();
     void Stop();

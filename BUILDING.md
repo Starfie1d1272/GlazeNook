@@ -60,21 +60,26 @@ node --test tests/
 
 部分测试依赖桌面环境（真实窗口、显卡、Edge），在无桌面的环境中会失败或跳过。
 
-## 4. Windows 试用包
+## 4. Windows 安装包与试用包
 
-代码或构建流程合入 `main` 后，**Windows x64 build** 会在同一次构建中验证并自动生成试用包。
-运行完成后下载与该提交对应的
-`Glimm-Windows-x64-<commit>` artifact。解压其中的 ZIP，保留整个 Glimm 文件夹，运行
-`Glimm.exe`。`SHA256SUMS.txt` 用于核对 ZIP。电脑需要 Microsoft Edge WebView2 Runtime；
-不需要运行安装程序。试用文件不发布到 Releases。
-更换解压目录时，程序仍优先使用已记录的 Glimm 数据目录。请保留包含实际配置的旧目录；
-请把新版完整解压到新目录，避免混入旧版任务栏模块。快捷方式改指向新的 `Glimm.exe`。
-通常无需再手动触发构建；仅在需要补打时从 `main` 使用 **Run workflow**。同一分支的新 push
-取消尚未完成的旧构建；手动触发不会取消正在运行的构建。
+**Windows x64 build** 验证代码并生成 Glimm 安装包；main 同时保留 ZIP 形式的临时试用包。使用安装器时退出 Glimm，再运行与目标提交对应的
+`Glimm-Setup-x64-<commit>.exe`。安装器使用当前用户权限、独立应用标识和稳定的安装目录，支持更改初始安装位置，覆盖更新保留原数据目录。
+首先将默认启动路径固定为真实安装，再在应用自身的通用设置中选择是否随 Windows 登录启动。
 
-本轮用于体验 Dock（含神灯动画）、桌面小组件、文件收纳及静态本地壁纸。解压包不含上游安装器、账号登录、
-自动启动、自动更新、通知签名包或视频壁纸运行时。此构建保留原版项目及第三方署名。
-归档上游 Inno Setup 脚本仅供对照，不是 Glimm 的构建入口。
+在 Windows 编译完成后，也可使用 Inno Setup 6.7.4 自行生成同样的安装器：
+
+```powershell
+cd native-rebuild
+.\packaging\stage-preview.ps1 -OutputDirectory ../build-artifacts/preview
+.\packaging\build-installer.ps1 -StageDirectory ../build-artifacts/preview/Glimm -OutputDirectory ../build-artifacts/setup
+```
+
+可用 `-Iscc` 指定 Inno Setup 的完整编译器路径。两个脚本使用同一份校验过的运行文件，安装器额外验证升级、保留数据及卸载生命周期。
+当前预览安装包没有代码签名，未发布到 Releases。安装时系统需要已有 Microsoft Edge WebView2 Runtime。
+
+ZIP 仅用于临时开发验证：将其中的 Glimm 整体解压到独立目录，退出旧版后直接运行 `Glimm.exe`。
+不要在不同目录或多个版本之间同时启用桌面改造。现有数据目录由应用保留；安装器不复制或清除个人数据。
+如果旧版出现异常退出，先打开 Glimm 让其恢复任务栏、正常退出，再卸载。
 
 ### 从 Lume 导入已有设置（可选）
 

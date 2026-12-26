@@ -23,8 +23,9 @@ bool Service::ReadStartup(StartupEntry& entry) {
 }
 void Service::ObserveStartup(const StartupEntry& entry) {
     const auto kind = ClassifyStartupEntry(entry, executable_);
-    state_.preferences.autostart = kind == StartupEntryKind::Current || kind == StartupEntryKind::Legacy ||
-                                  kind == StartupEntryKind::OtherInstallation;
+    state_.preferences.autostart = !entry.disabledByUser &&
+        (kind == StartupEntryKind::Current || kind == StartupEntryKind::Legacy ||
+         kind == StartupEntryKind::OtherInstallation);
     startupRuntimeError_ = kind == StartupEntryKind::Foreign || kind == StartupEntryKind::OtherInstallation
         ? "autostart-conflict" : "";
     RefreshError();
@@ -81,9 +82,11 @@ bool Service::Restore() {
         if (kind == StartupEntryKind::Foreign || kind == StartupEntryKind::OtherInstallation) {
             Fail("autostart-conflict");
             startupOk = false;
-        } else if (initializeAutostart_ || kind == StartupEntryKind::Legacy ||
-                   (!autostartIntent_ && kind == StartupEntryKind::Current)) {
-            startupOk = ApplyAutostart(autostartIntent_, true);
+        } else if (kind == StartupEntryKind::Legacy && !entry.disabledByUser) {
+            // Existing Windows startup registration is authoritative. Do not
+            // create a registration for a new profile, or remove a current one
+            // because an older preview saved a different preference.
+            startupOk = ApplyAutostart(initializeAutostart_ || autostartIntent_, true);
         }
     }
     if (cancellation_ && cancellation_->cancelled) { Fail("cancelled"); return false; }

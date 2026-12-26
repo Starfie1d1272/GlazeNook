@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <stdint.h>
 #include <stddef.h>
+inline constexpr UINT LumeMaterialInkChangedMessage=WM_APP+0x5a1;
 inline constexpr UINT LumeMaterialStatusChangedMessage=WM_APP+0x5a0;
 
 // Versioned C ABI: no CRT objects, allocation ownership, or C++ types cross DLLs.

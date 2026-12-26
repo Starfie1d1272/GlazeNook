@@ -253,7 +253,9 @@ bool Collector::RecordMessage(const Json& message) {
     }
     // A taskbar request superseded by a newer one reports "cancelled"; the
     // newer request's outcome is what matters.
-    if (messageType == "taskbar-state" && error == "cancelled") error.clear();
+    const bool discovering = messageType == "taskbar-state" && error == "discover" &&
+        message.value("discoverRetryPending", false);
+    if (messageType == "taskbar-state" && (error == "cancelled" || discovering)) error.clear();
     if (error.empty() && CodeField(message, "loadStatus") == "failed") error = "load-failed";
     const bool hasExpected = message.contains("expected") && !message.at("expected").is_discarded();
     const bool hasActual = message.contains("actual") && !message.at("actual").is_discarded();
@@ -277,7 +279,7 @@ bool Collector::RecordMessage(const Json& message) {
         mismatchActual = "hidden";
         mismatchError = "dock-layers-hidden";
     }
-    if (!mismatch && messageType == "taskbar-state" &&
+    if (!mismatch && !discovering && messageType == "taskbar-state" &&
         message.contains("enabled") && message.at("enabled").is_boolean() &&
         message.at("enabled").get<bool>() && message.contains("transparentTaskbar") &&
         message.at("transparentTaskbar").is_boolean() && message.at("transparentTaskbar").get<bool>() &&
@@ -348,7 +350,7 @@ bool Collector::RecordMessage(const Json& message) {
         }
     }
     const bool applied = message.value("saved", false) && result == "applied";
-    const bool taskbarSettled = messageType == "taskbar-state" && message.contains("applying") &&
+    const bool taskbarSettled = !discovering && messageType == "taskbar-state" && message.contains("applying") &&
         message.at("applying").is_boolean() && !message.at("applying").get<bool>() &&
         message.contains("pendingRecovery") && message.at("pendingRecovery").is_boolean() &&
         !message.at("pendingRecovery").get<bool>();
@@ -419,7 +421,7 @@ bool Collector::UpdateHealthLocked(const Json& message) {
         if (!text.empty()) value[field] = text;
     }
     for (const auto* field : {"enabled", "running", "visible", "loaded", "layersVisible",
-            "transparentTaskbar", "autoHideTaskbar", "applying", "pendingRecovery",
+            "transparentTaskbar", "autoHideTaskbar", "applying", "pendingRecovery", "discoverRetryPending",
             "playerAvailable", "pauseFullscreen", "loading", "hasWeather"}) {
         if (message.contains(field) && message.at(field).is_boolean()) value[field] = message.at(field);
     }
@@ -565,7 +567,7 @@ bool Collector::LoadLocked() {
                     if (!text.empty()) safe[field] = text;
                 }
                 for (const auto* field : {"enabled", "running", "visible", "loaded", "layersVisible",
-                        "transparentTaskbar", "autoHideTaskbar", "applying", "pendingRecovery",
+                        "transparentTaskbar", "autoHideTaskbar", "applying", "pendingRecovery", "discoverRetryPending",
                         "playerAvailable", "pauseFullscreen", "loading", "hasWeather"}) {
                     if (item.contains(field) && item.at(field).is_boolean()) safe[field] = item.at(field);
                 }

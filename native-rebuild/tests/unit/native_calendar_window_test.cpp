@@ -7,6 +7,7 @@
 #include "todo_test_support.h"
 #include <windowsx.h>
 #include <commctrl.h>
+#include <objbase.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -15,6 +16,8 @@
 #include <iostream>
 #include <stdexcept>
 #include <vector>
+#include <thread>
+#include <exception>
 using namespace lume;
 using namespace lume::platform::windows;
 namespace {
@@ -565,6 +568,68 @@ void CheckCompactSize() {
         window.Stop();
     }
 }
+
+void CheckDisplayRestore() {
+    MONITORINFO monitor{sizeof(monitor)};
+    Check(GetMonitorInfoW(MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY),&monitor)!=FALSE,"read primary display");
+    // An entirely local work-area stand-in: real HWND movement, no change to
+    // the machine's monitors, taskbar, Explorer or another process' windows.
+    // Test a sufficiently large virtual work area even on a small CI screen.
+    const RECT full{monitor.rcWork.left,monitor.rcWork.top,monitor.rcWork.left+1200,monitor.rcWork.top+900};
+    RECT work=full;
+    std::vector<calendar::Action> actions;
+    NativeCalendarWindow window(GetModuleHandleW(nullptr),[&](calendar::Action action){actions.push_back(action);},[]{},
+        []{return calendar::Date{2026,12,25};},[&](HMONITOR handle,MONITORINFO& output){
+            if(!GetMonitorInfoW(handle,&output))return false;
+            output.rcWork=work;return true;
+        });
+    calendar::Preferences prefs;
+    prefs.enabled=true;prefs.ActiveAppearance().material=calendar::Material::Solid;
+    *prefs.Active()={full.right-720,full.bottom-420,400,190,true};
+    Check(window.Configure(prefs)&&window.Start(),"start calendar with manual layout");
+    const auto original=window.CurrentBounds();
+    const auto same=[](const calendar::Profile& a,const calendar::Profile& b){
+        return a.x==b.x&&a.y==b.y&&a.width==b.width&&a.height==b.height;
+    };
+    for(const UINT message:{WM_DISPLAYCHANGE,WM_SETTINGCHANGE}) {
+        work={full.left,full.top,full.right-600,full.bottom-450};
+        SendMessageW(window.Handle(),message,message==WM_SETTINGCHANGE?SPI_SETWORKAREA:0,0);
+        Pump();
+        const auto fitted=window.CurrentBounds();
+        Check(fitted.x!=original.x||fitted.y!=original.y,"temporary work area fits the visible calendar");
+        Check(actions.empty(),"display event never commits geometry");
+        prefs.locked=!prefs.locked;
+        Check(window.Configure(prefs)&&same(window.CurrentBounds(),fitted),"ordinary settings retain current reachable frame");
+        // Rollback restores the actual fitted HWND frame immediately, while
+        // the canonical persisted position is still the original preference.
+        auto rollback=prefs;*rollback.Active()=fitted;
+        Check(window.Configure(rollback,true),"restore confirmed live frame");
+        window.RestorePreferredProfile(*prefs.Active());
+        Check(same(window.CurrentBounds(),fitted),"rollback keeps the reachable frame");
+        work=full;
+        SendMessageW(window.Handle(),message,message==WM_SETTINGCHANGE?SPI_SETWORKAREA:0,0);
+        Pump();
+        Check(same(window.CurrentBounds(),original),"restored work area recovers preferred position and DIP size");
+        Check(actions.empty(),"restoring topology never commits a new layout");
+    }
+    window.Stop();
+}
+void RunDisplayRestore() {
+    const auto name=L"GlimmCalendarDisplayRestore-"+std::to_wstring(GetCurrentProcessId());
+    HDESK desktop=CreateDesktopW(name.c_str(),nullptr,nullptr,0,GENERIC_ALL,nullptr);
+    Check(desktop!=nullptr,"create isolated non-input desktop");
+    std::exception_ptr failure;
+    std::thread worker([&]{
+        try {
+            Check(SetThreadDesktop(desktop)!=FALSE,"bind isolated desktop");
+            Check(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)),"initialize window apartment");
+            struct Apartment {~Apartment(){CoUninitialize();}} apartment;
+            CheckDisplayRestore();
+        } catch (...) {failure=std::current_exception();}
+    });
+    worker.join();CloseDesktop(desktop);
+    if(failure)std::rethrow_exception(failure);
+}
 struct PopupProbe { HWND owner=nullptr; unsigned count=0; bool stop=false; NativeCalendarWindow* window=nullptr; } probe;
 BOOL CALLBACK CancelOwnPopup(HWND h,LPARAM) {
     DWORD pid=0; GetWindowThreadProcessId(h,&pid); wchar_t cls[80]{}; GetClassNameW(h,cls,80);
@@ -578,6 +643,36 @@ int main(int argc,char** argv) {
  try {
     const bool inputProbe=argc==2&&std::string(argv[1])=="--input-probe";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if(argc==2&&std::string(argv[1])=="--glass-ink") {
+        CalendarRenderer renderer;
+        Check(renderer.Initialize(),"initialize calendar renderer");
+        calendar::Preferences prefs;
+        prefs.enabled=true;
+        prefs.theme=calendar::Theme::Island;
+        calendar::CalendarModel model({2026,11,28},prefs.theme);
+        CalendarRenderState view;
+        view.materialReady=true;
+        view.weather={true,false,true,true,15,4,16,3,L"阴"};
+        for(bool bright:{false,true}) {
+            auto look=prefs;
+            look.ActiveAppearance().textColor=prefs.ActiveAppearance().Foreground(bright);
+            CalendarBitmap frame;
+            Check(renderer.Render(look,model,96,frame,view),"render default calendar");
+            unsigned readable=0;
+            for(auto& pixel:frame.pixels) {
+                const unsigned a=pixel>>24;
+                if(a>180 && (bright ? (pixel&255)<60 : (pixel&255)>180)) ++readable;
+                const auto bg=(bright?240u:32u)*(255-a)/255;
+                pixel=0xff000000u | ((pixel&0xffffffu)+bg*0x010101u);
+            }
+            Check(readable>100,"calendar has visible foreground strokes");
+            Save(frame,bright?"calendar-light":"calendar-dark");
+        }
+        return 0;
+    }
+    if(argc==2&&std::string(argv[1])=="--display-restore") {
+        RunDisplayRestore();std::cout<<"Calendar display restoration passed\n";return 0;
+    }
     if(argc==2&&std::string(argv[1])=="--island-theme") {
         CheckIslandTheme();CheckIslandInteraction();
         std::cout<<"Island calendar layout, weather, colors, DPI, interactions and glass passed\n";return 0;

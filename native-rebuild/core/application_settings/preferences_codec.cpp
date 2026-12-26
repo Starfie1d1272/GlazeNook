@@ -164,7 +164,8 @@ StartupEntry EnabledStartupEntry(std::wstring_view command) {
     return entry;
 }
 bool SameStartupEntry(const StartupEntry& left, const StartupEntry& right) noexcept {
-    return left.exists == right.exists && (!left.exists || (left.type == right.type && left.bytes == right.bytes));
+    return left.exists == right.exists && (!left.exists || (left.type == right.type && left.bytes == right.bytes &&
+        left.disabledByUser == right.disabledByUser));
 }
 namespace {
 bool SamePath(std::wstring_view left, std::wstring_view right) noexcept {

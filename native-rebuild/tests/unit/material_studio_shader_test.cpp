@@ -1,3 +1,4 @@
+#include "platform/windows/material/automatic_ink.h"
 #include "platform/windows/material/materials/liquid-glass-studio.h"
 #include "platform/windows/material/studio-shape.h"
 #include "material-shader-bytecode.h"
@@ -534,6 +535,20 @@ void Dump(Renderer& renderer,const std::string& directory){
 
 int main(int argc,char** argv){
     try{
+        namespace scope=lume::platform::windows::glass_scope;
+        using lume::material::UsesAutomaticInk;
+        using lume::material::DarkInk;
+        Expect(UsesAutomaticInk(scope::ForInstance(scope::Clock,2)) &&
+               !UsesAutomaticInk(scope::Dock) && !UsesAutomaticInk(scope::Moments), "text lenses only");
+        uint32_t pixels[9]{};
+        Expect(DarkInk(pixels,true), "ignore missing samples");
+        for(auto& pixel:pixels) pixel=0xffffffff;
+        pixels[4]=0xff000000;
+        Expect(DarkInk(pixels,false), "one dark pixel does not hide a bright backdrop");
+        for(auto& pixel:pixels) pixel=0xff808080;
+        Expect(DarkInk(pixels,true) && !DarkInk(pixels,false), "stable through mid grey");
+        for(auto& pixel:pixels) pixel=0xff171719;
+        Expect(!DarkInk(pixels,true), "light ink on dark glass");
         Renderer renderer;
         ShapeConstants();
         FlatBackground(renderer);

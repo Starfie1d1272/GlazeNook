@@ -305,6 +305,18 @@ void RetryRegression(const TaskbarPaths& paths) {
         Check(Wait([&] { return state.starts == 3; }, 700), "Explorer restart notification permits an immediate retry");
         Check(runtime.Shutdown() && !state.autoHide, "failed startup still restores independent auto-hide ownership");
     }
+    {
+        Files files; Shared state; state.startError = Error::Discover;
+        TaskbarRuntime runtime(paths, {}, &files,
+            [&](const auto&, const auto& cancel) { return std::make_unique<Port>(state, cancel); });
+        Check(runtime.Apply(on) && Wait([&] { return runtime.Snapshot().discoverRetryPending; }),
+              "discovery failure with scheduled retry is pending");
+        Check(runtime.Snapshot().transparency.effectStatus == "pending", "discovery retry is not a failed effect");
+        state.startError = Error::None;
+        Check(Wait([&] { return runtime.Snapshot().state.running && !runtime.Snapshot().discoverRetryPending; }, 1800),
+              "successful discovery clears retry state");
+        Check(runtime.Shutdown(), "discovery fixture restores independently");
+    }
     for (const auto failure : {Error::FrameworkInstall, Error::CoreAccessDenied, Error::CoreRestartRequired,
                                Error::CoreFailure, Error::CoreAttachTimeout}) {
         Files files; Shared state; state.startError = failure;
@@ -530,6 +542,7 @@ bool ProcessLifecycleRegression() {
             (L"lume-taskbar-dialog-status-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
              std::to_wstring(static_cast<int>(dialogError)) + L".json");
         TaskbarCoreProcessApi api;
+        api.shellReady = [] { return true; };
         api.readDialogFailure = [&](DWORD pid) {
             DWORD explorer = 0; GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr), &explorer);
             std::ofstream stream(statusFile, std::ios::binary | std::ios::trunc);
@@ -586,6 +599,7 @@ bool ProcessLifecycleRegression() {
             (L"lume-taskbar-reset-recovery-" + std::to_wstring(GetCurrentProcessId()) + L".json");
         int launches = 0; bool healthy = false;
         TaskbarCoreProcessApi api;
+        api.shellReady = [] { return true; };
         api.readDialogFailure = [&](DWORD pid) {
             if (healthy) return Error::None;
             DWORD explorer = 0; GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr), &explorer);
@@ -766,10 +780,16 @@ bool DiagnosticReportRegression() {
         TaskbarCoreTimings limits; limits.startTimeoutMs = 2000; limits.readySettleMs = 0;
         limits.stopTimeoutMs = 1000; limits.waitSliceMs = 10;
         limits.xamlWaitMs = 0;
+        bool shellReady = false;
+        TaskbarCoreProcessApi api;
+        api.shellReady = [&] { return shellReady; };
         TaskbarCoreProcess process(cancel, [&](bool, TaskbarCoreLaunch& launch) {
             launch.executable = FixtureExecutable(); launch.arguments = L"--taskbar-status-fixture";
             launch.diagnosticsFile = file; return Error::None;
-        }, limits);
+        }, limits, api);
+        Check(process.Start() == Error::Discover && !process.HasProcess(),
+              "a missing shell never starts even a verified production-like payload after wait expires");
+        shellReady = true;
         Check(process.Start() == Error::None && process.Ready(), "real subprocess status handshake confirms service readiness");
         Check(process.Transparency().effectStatus != "inactive", "status channel is read instead of assuming effect from a tray window");
         DWORD explorer = 0; GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr), &explorer);

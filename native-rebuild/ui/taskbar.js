@@ -11,7 +11,7 @@ const errors=()=>({
   'missing-payload':t('任务栏透明组件缺失，请检查安装文件','The taskbar transparency component is missing. Check the installation files.'),
   'payload-integrity':t('任务栏透明组件校验失败，请修复安装文件','Taskbar component verification failed. Repair the installation files.'),
   conflict:t('其他任务栏工具正在占用任务栏，请关闭冲突工具后重试','Another tool is controlling the taskbar. Close it and try again.'),
-  discover:t('尚未找到 Windows 任务栏，正在等待桌面就绪','Windows taskbar not found. Waiting for the desktop.'),
+  discover:t('未找到 Windows 任务栏，请重新启用功能','Windows taskbar not found. Enable the feature again.'),
   'read-appearance':t('无法读取任务栏原始外观，尚未应用透明效果','Could not read the original taskbar appearance. Transparency has not been applied.'),
   'apply-appearance':t('任务栏透明效果应用失败，请重试','Could not apply taskbar transparency. Please try again.'),
   'read-auto-hide':t('无法读取任务栏自动隐藏状态，请重试','Could not read the taskbar auto-hide state. Please try again.'),
@@ -36,6 +36,7 @@ const errors=()=>({
 export function taskbarStatus(state) {
   if(state.taskbarStatus==='loading')return t('正在读取任务栏设置...','Loading taskbar settings...');
   if(state.taskbarStatus==='unavailable')return t('桌面宿主未连接，任务栏设置未应用','Desktop host disconnected. Taskbar settings have not been applied.');
+  if(state.taskbar.discoverRetryPending)return t('正在等待 Windows 任务栏就绪','Waiting for the Windows taskbar.');
   if(state.taskbarStatus==='saving')return '';
   const messages=errors();
   let message=messages[state.taskbarError] || '';

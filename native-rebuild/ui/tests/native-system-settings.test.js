@@ -60,6 +60,18 @@ test('taskbar state validates the asynchronous schema without saved/result field
   }
 });
 
+test('taskbar discovery retry is pending, while exhausted discovery is actionable',()=>{
+  const message=taskbarMessage({enabled:true,error:'discover',discoverRetryPending:true,revision:1});
+  assert.equal(validHostMessage(message),true);
+  const state=reduce(initialState(),{type:'host',message});
+  assert.equal(state.taskbarStatus,'idle');
+  assert.match(taskbarStatus(state),/等待 Windows 任务栏就绪/);
+  assert.equal(taskbarNotice(state),null);
+  const terminal=reduce(state,{type:'host',message:{...message,revision:2,discoverRetryPending:false}});
+  assert.equal(terminal.taskbarStatus,'error');
+  assert.match(taskbarNotice(terminal),/重新启用/);
+});
+
 test('taskbar access failure reaches the page with the precise error and no success notice',()=>{
   const message=taskbarMessage({enabled:true,error:'core-access-denied',pendingRecovery:true,revision:1});
   assert.equal(validHostMessage(message),true);

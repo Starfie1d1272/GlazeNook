@@ -40,7 +40,7 @@ struct TaskbarRuntime::Impl {
         else { status.state.error = paths.allowSystemEffects ? taskbar::Error::Unsupported : taskbar::Error::SystemEffectsDisabled; status.loaded = taskbar::LoadState::Failed; }
     }
     ~Impl() { Shutdown(); }
-    void Publish(bool exiting = false, std::optional<taskbar::Error> error = {}) {
+    void Publish(bool exiting = false, std::optional<taskbar::Error> error = {}, bool discoverRetryPending = false) {
         Notify callback;
         const auto nextState = controller->Snapshot();
         taskbar::TransparencyStatus transparency;
@@ -56,14 +56,15 @@ struct TaskbarRuntime::Impl {
                 transparency = port->Transparency();
                 if (transparency.effectStatus == "inactive") transparency.effectStatus = "initializing";
             }
-            if (nextState.error != taskbar::Error::None && !nextState.running && transparency.effectStatus != "applied")
+            if (discoverRetryPending) transparency.effectStatus = "pending";
+            else if (nextState.error != taskbar::Error::None && !nextState.running && transparency.effectStatus != "applied")
                 transparency.effectStatus = "failed";
         }
         {
             std::lock_guard<std::mutex> lock(mutex);
             auto next = controller->Snapshot(); if (error) next.error = *error;
             const bool applying = pending.has_value();
-            if (!Equal(status.state, next) || !Equal(status.transparency, transparency) || status.applying != applying || exiting) {
+            if (!Equal(status.state, next) || !Equal(status.transparency, transparency) || status.applying != applying || status.discoverRetryPending != discoverRetryPending || exiting) {
                 status.state = next; status.loaded = controller->Loaded();
                 if (!Equal(status.transparency, transparency)) {
                     diag::Log("taskbar-effect", "status=" + transparency.effectStatus + " stage=" + transparency.stage +
@@ -74,7 +75,7 @@ struct TaskbarRuntime::Impl {
                         " applied=" + std::to_string(transparency.appliedTaskbars));
                 }
                 status.transparency = std::move(transparency);
-                status.applying = applying; ++status.revision; callback = notify;
+                status.applying = applying; status.discoverRetryPending = discoverRetryPending; ++status.revision; callback = notify;
             }
             if (exiting) status.worker = false;
         }
@@ -124,6 +125,7 @@ struct TaskbarRuntime::Impl {
         unsigned failures = 0;
         ULONGLONG due = 0;
         bool settle = false;
+        ULONGLONG lastDiscoveryWake = 0;
         for (;;) {
             std::optional<taskbar::Preferences> request;
             bool stop = false, demand = false, reveal = false;
@@ -179,8 +181,10 @@ struct TaskbarRuntime::Impl {
             }
             const std::optional<taskbar::Error> watchError = watchFailed && ok && wantsActive
                 ? std::optional<taskbar::Error>{taskbar::Error::Watch} : std::nullopt;
-            Publish(false, watchError);
             const auto state = controller->Snapshot();
+            const bool discoverRetryPending = !watchFailed && !ok && state.error == taskbar::Error::Discover &&
+                failures < 6 && (state.active || state.pendingRecovery);
+            Publish(false, watchError, discoverRetryPending);
             {
                 std::lock_guard<std::mutex> lock(mutex);
                 if (stopped || pending || pendingDemand) continue;
@@ -209,8 +213,6 @@ struct TaskbarRuntime::Impl {
                 // event (TranslucentTB blocks it with an Explorer hook). Keep the
                 // classic accent maintained, as the 1.0.1 helper did.
                 if (state.running && state.mode == taskbar::Mode::Classic && state.transparencyRequested)
-                    due = GetTickCount64() + ClassicMaintainMs;
-                if (state.hideApplied && state.fullyHidden)
                     due = GetTickCount64() + ClassicMaintainMs;
                 // Periodic readback also covers an external change without a
                 // shell event, without retrying terminal transparency failures.
@@ -243,12 +245,19 @@ struct TaskbarRuntime::Impl {
                     // events themselves. Those events must not restart its
                     // backoff or turn the bounded retries into a tight loop.
                     // Framework and access failures require an explicit request.
+                    const auto after = GetTickCount64();
+                    const bool shellReturned = state.error == taskbar::Error::Discover &&
+                        change == TaskbarWatch::Change::ShellReadyCandidate &&
+                        after - lastDiscoveryWake >= 1000;
+                    if (shellReturned) lastDiscoveryWake = after;
                     if (change != TaskbarWatch::Change::None &&
                         !taskbar::RequiresExplicitRetry(state.error) &&
-                        (!failures || change == TaskbarWatch::Change::Environment)) {
+                        (!failures || change == TaskbarWatch::Change::Environment || shellReturned)) {
+                        // A shell readiness event can shorten a discovery wait
+                        // only. Never reset backoff for a failing cosmetic core
+                        // or appearance write just because a tray redraws.
                         if (change == TaskbarWatch::Change::Environment) failures = 0;
                         settle = false;
-                        const auto after = GetTickCount64();
                         if (!due || due > after + 50) due = after + 50;
                     }
                 } else {

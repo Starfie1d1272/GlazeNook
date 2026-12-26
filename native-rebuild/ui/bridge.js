@@ -42,7 +42,7 @@ const integerIn = (value,min,max) => Number.isSafeInteger(value) && value>=min &
 const hexColor = value => typeof value === "string" && /^#[0-9a-f]{6}$/.test(value);
 // Which widget of its kind a state describes, and how many are on the desktop.
 // "1".."count": a widget's style as the page's select sends it.
-const styleIn = (value,count) => typeof value==="string" && /^[1-9]d?$/.test(value) && Number(value)<=count;
+const styleIn = (value,count) => typeof value==="string" && /^[1-9][0-9]?$/.test(value) && Number(value)<=count;
 const pomodoroStyleCount = 2, countdownStyleCount = 3;
 const countdownPresets = ["custom","newYear","springFestival","labourDay","dragonBoat","midAutumn","nationalDay","christmas"];
 const organizerMaxCollections = 64;
@@ -293,7 +293,7 @@ function validDiagnosticsEvent(value) {
     (value.status === undefined || /^[A-Za-z0-9_.:-]{0,96}$/.test(value.status));
 }
 function validDiagnosticsHealth(value) {
-  const booleans=["enabled","running","visible","loaded","layersVisible","transparentTaskbar","autoHideTaskbar","applying","pendingRecovery",
+  const booleans=["enabled","running","visible","loaded","layersVisible","transparentTaskbar","autoHideTaskbar","applying","pendingRecovery","discoverRetryPending",
     "playerAvailable","pauseFullscreen","loading","hasWeather"];
   const counts=["visibleItems","pinned","added","taskbars","desktops","autoHidden","pendingRestores","count","hosts","hooks","pendingCleanup"];
   if (!exactKeys(value, [], ["at","status","result","error","action","mode","loadStatus",
@@ -419,9 +419,9 @@ export function validHostMessage(m) {
     return exactKeys(m,['version','type','enabled','running','transparentTaskbar','autoHideTaskbar','hideBehavior',
       'applying','pendingRecovery','taskbars','mode','error','loadStatus','revision'],
       ['effectStatus','taskbarType','stage','hresult','registeredTaskbars','backgrounds','appliedTaskbars',
-        'hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand','transparencyRequested']) &&
+        'hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand','transparencyRequested','discoverRetryPending']) &&
       ['enabled','running','transparentTaskbar','autoHideTaskbar','applying','pendingRecovery'].every(key=>typeof m[key]==='boolean') &&
-      ['hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand','transparencyRequested'].every(key=>!Object.hasOwn(m,key)||typeof m[key]==='boolean') &&
+      ['hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand','transparencyRequested','discoverRetryPending'].every(key=>!Object.hasOwn(m,key)||typeof m[key]==='boolean') &&
       (!Object.hasOwn(m,'effectStatus')||['inactive','initializing','applied','pending','failed'].includes(m.effectStatus)) &&
       (!Object.hasOwn(m,'taskbarType')||['unknown','classic','mixed','xaml'].includes(m.taskbarType)) &&
       (!Object.hasOwn(m,'stage')||(typeof m.stage==='string'&&m.stage.length<=96)) &&
@@ -606,7 +606,7 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
     },
     // Creates diagnostics or opens the log folder and official troubleshooting guide.
     diagnosticReport(action, note = "") {
-      if (!["create", "open-logs", "copy", "self-check", "open-help"].includes(action) || typeof note !== "string" || note.length > 1000 ||
+      if (!["create", "open-logs", "copy", "self-check", "open-help", "open-releases"].includes(action) || typeof note !== "string" || note.length > 1000 ||
           typeof webview?.postMessage !== "function") return false;
       try {
         webview.postMessage({version: 1, scope: "diagnostic-report", action, note});
@@ -724,7 +724,7 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
             (action==='material' && materials.includes(value)) ||
             (action==='shortcut' && validRadialShortcut(value)))))) ||
         (kind === 'dock' && ((parts.length===2 && action==='reset') ||
-          (parts.length===3 && ((['enabled','reflection','showRunning','runningPreview','animation','animateRestore','animateLaunch','animateClose','showStartMenu','launchpadEnabled','systemTray','showNotificationArea','replaceTaskbar','reserveWorkArea','summonEnabled','summonCapture'].includes(action) && typeof value==='boolean') ||
+          (parts.length===3 && ((['enabled','reflection','showRunning','runningPreview','animation','animateRestore','animateLaunch','animateClose','showStartMenu','launchpadEnabled','systemTray','showNotificationArea','replaceTaskbar','reserveWorkArea','statusBar','statusBarReserve','statusBarAllDisplays','summonEnabled','summonCapture'].includes(action) && typeof value==='boolean') ||
             (action==='screen' && integerIn(value,0,64)) ||
             (action==='summonMode' && validDockSummonMode(value)) ||
             (action==='summonShortcut' && validDockSummonShortcut(value)) ||

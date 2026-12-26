@@ -12,12 +12,15 @@
 namespace lume::platform::windows {
 class NativeCalendarWindow final {
 public:
-    NativeCalendarWindow(HINSTANCE,std::function<void(calendar::Action)>,std::function<void()> onOpenSettings,std::function<calendar::Date()> todayProvider={});
+    NativeCalendarWindow(HINSTANCE,std::function<void(calendar::Action)>,std::function<void()> onOpenSettings,std::function<calendar::Date()> todayProvider={},
+        std::function<bool(HMONITOR,MONITORINFO&)> monitorInfo={});
     ~NativeCalendarWindow();
     NativeCalendarWindow(const NativeCalendarWindow&)=delete;
     NativeCalendarWindow& operator=(const NativeCalendarWindow&)=delete;
     bool Configure(const calendar::Preferences&,bool preservePosition=false,bool explicitBounds=false);
     bool Start(bool preservePosition=false); void Stop();
+    // The caller restores the persisted preference separately from the last confirmed HWND frame.
+    void RestorePreferredProfile(const calendar::Profile& profile){*preferences_.Active()=profile;}
     // Whose glass settings and corner radius this calendar uses.
     void SetGlassScope(uint32_t scope){if(glassScope_==scope)return;glassScope_=scope;if(window_)Paint();}
     HWND Handle() const { return window_; }
@@ -46,6 +49,7 @@ private:
     bool Paint(); void ArmMidnightTimer(); void RefreshToday();
     void UpdateMaterial();
     bool ApplyBounds(bool clamp,const calendar::Profile* bounds=nullptr); void CommitBounds(bool automatic=false);
+    void RefitDisplay();
     void Dispatch(calendar::Action); void ShowMenu(POINT); void TogglePicker();
     void Key(UINT); void Activate(CalendarHit);
     CalendarHit HitTest(float,float) const;
@@ -65,6 +69,7 @@ private:
     HINSTANCE instance_; HWND window_=nullptr;
     std::function<void(calendar::Action)> handler_;std::function<void()> onOpenSettings_;
     std::function<calendar::Date()> todayProvider_;
+    std::function<bool(HMONITOR,MONITORINFO&)> monitorInfo_;
     calendar::Preferences preferences_;calendar::CalendarModel model_;
     std::optional<calendar::Profile> confirmedBounds_;
     std::optional<calendar::Profile> interactionBounds_;
@@ -72,6 +77,7 @@ private:
     std::unique_ptr<WidgetCanvas> acrylicCanvas_;
     WidgetBitmap acrylicBackground_;
     uint32_t glassScope_=3;  // glass_scope::Calendar until SetGlassScope.
+    bool darkInk_ = false;
     WidgetMaterialRuntime material_;
     std::function<void()> onMaterialChanged_;
     CalendarMonthPicker picker_; CalendarRenderState view_;CalendarSnapState snap_;

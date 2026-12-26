@@ -1,4 +1,5 @@
 #include "platform/windows/desktop_icons/desktop_icons_runtime.h"
+#include "platform/windows/desktop_icons/desktop_visibility_ownership.h"
 #include "core/desktop_icons/desktop_icons_input.h"
 #include <objbase.h>
 #include <algorithm>
@@ -49,7 +50,13 @@ struct DesktopIconsRuntime::Impl {
     struct Desktop {
         DesktopIconsTarget target;
         desktop_icons::Policy policy;
-        bool touched = false;
+        // Visibility at the first mutation, not necessarily visible:
+        // Explorer's own "Show desktop icons" might already be off.
+        DesktopVisibilityOwnership visibility;
+    };
+    struct PendingRestore {
+        DesktopIconsTarget target;
+        DesktopVisibilityOwnership visibility;
     };
     struct Input {
         bool keyboard = false, leftDown = false, action = false;
@@ -135,8 +142,17 @@ struct DesktopIconsRuntime::Impl {
     bool Apply(Desktop& desktop, Change change, bool saveManual = false) {
         if (change == Change::None) return true;
         const auto before = ObserveDesktopIcons(desktop.target);
+        if (!before.available) {
+            rescan = true;
+            if (!Cancelled()) error = DesktopIconsError::Visibility;
+            retryAfter = GetTickCount64() + 1000;
+            return false;
+        }
         const auto beforePolicy = desktop.policy;
-        desktop.touched = true; // Also undo a queued request if acknowledgement fails.
+        // Own only the change we request. Keep the original even if an
+        // asynchronous request times out before Explorer acknowledges it.
+        const auto previousOwnership = desktop.visibility;
+        desktop.visibility.Request(before.visible);
         const auto result = SetDesktopIconsVisible(desktop.target, desktop_icons::MakesVisible(change), cancel);
         if (result != DesktopVisibilityResult::Applied) {
             if (!Cancelled()) error = DesktopIconsError::Visibility;
@@ -150,7 +166,10 @@ struct DesktopIconsRuntime::Impl {
             if (!Save(next)) {
                 const bool restored = before.available &&
                     SetDesktopIconsVisible(desktop.target, before.visible, cancel) == DesktopVisibilityResult::Applied;
-                if (restored) desktop.policy = beforePolicy;
+                if (restored) {
+                    desktop.policy = beforePolicy;
+                    desktop.visibility = previousOwnership;
+                }
                 error = restored ? DesktopIconsError::Save : DesktopIconsError::Rollback;
                 return false;
             }
@@ -161,8 +180,7 @@ struct DesktopIconsRuntime::Impl {
         return true;
     }
     bool Restore(Desktop& desktop) {
-        if (!desktop.touched || !ValidDesktopIconsTarget(desktop.target)) return true;
-        return SetDesktopIconsVisible(desktop.target, true) == DesktopVisibilityResult::Applied;
+        return desktop.visibility.Restore(desktop.target);
     }
     bool Rescan() {
         rescan = false;
@@ -180,7 +198,7 @@ struct DesktopIconsRuntime::Impl {
             if (previous != desktops.end()) next.push_back(*previous);
             else {
                 different = true;
-                next.push_back({target, desktop_icons::Policy(preferences), false});
+                next.push_back({target, desktop_icons::Policy(preferences), {}});
             }
         }
         for (auto& prior : desktops) {
@@ -197,7 +215,7 @@ struct DesktopIconsRuntime::Impl {
         if ((different || (hooks.empty() && !desktops.empty())) && !WatchTargets()) return false;
         for (auto& desktop : desktops) {
             // Only apply a persisted manual state when the target is first attached.
-            if (!desktop.touched && !Apply(desktop, desktop.policy.Attached(ObserveDesktopIcons(desktop.target))))
+            if (!desktop.visibility.Original().has_value() && !Apply(desktop, desktop.policy.Attached(ObserveDesktopIcons(desktop.target))))
                 return false;
         }
         Refresh();
@@ -384,7 +402,7 @@ struct DesktopIconsRuntime::Impl {
         bool restored = true;
         for (auto& desktop : desktops) if (!Restore(desktop)) {
             restored = false;
-            pendingRestores.push_back(desktop.target);
+            pendingRestores.push_back({desktop.target,desktop.visibility});
         }
         desktops.clear();
         if (window) {
@@ -447,9 +465,8 @@ struct DesktopIconsRuntime::Impl {
         // same target identities, rather than forgetting recovery after join.
         if (!joining && !pendingRestores.empty()) {
             pendingRestores.erase(std::remove_if(pendingRestores.begin(), pendingRestores.end(),
-                [](const auto& target) {
-                    return !ValidDesktopIconsTarget(target) ||
-                        SetDesktopIconsVisible(target, true) == DesktopVisibilityResult::Applied;
+                [](const auto& restore) {
+                    return restore.visibility.Restore(restore.target);
                 }), pendingRestores.end());
             restoreOk = pendingRestores.empty();
             if (restoreOk && error == DesktopIconsError::Rollback) error = DesktopIconsError::None;
@@ -467,7 +484,7 @@ struct DesktopIconsRuntime::Impl {
     Preferences preferences;
     DesktopIconsCallbacks callbacks;
     std::vector<Desktop> desktops;
-    std::vector<DesktopIconsTarget> pendingRestores;
+    std::vector<PendingRestore> pendingRestores;
     std::vector<HWINEVENTHOOK> hooks;
     HWND window = nullptr;
     UINT taskbarCreated = 0;

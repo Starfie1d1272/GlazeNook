@@ -37,6 +37,12 @@ struct Appearance {
     Rgba highlightColor{0x0a84ff,255};
     // Background of the solid material; choosing it switches to that material.
     Rgba panelColor{0x2c2c2e,255};
+    bool customText = false;
+    Rgba Foreground(bool darkInk) const noexcept {
+        if (darkInk && !customText && textColor.rgb == 0xffffff && textColor.alpha == 255)
+            return {0x19191c,255};
+        return textColor;
+    }
 };
 struct Preferences {
     bool enabled = false;

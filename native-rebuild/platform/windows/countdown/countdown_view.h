@@ -7,7 +7,7 @@ namespace lume::platform::windows {
 //   1 (320x152 strip) centred: the title and what is counted, the number, the date
 //   2 (152x152 square) the same, centred on a square
 //   3 (152x152 square) set to the left, the number in the accent colour
-struct CountdownLook { int style=1; int color=0xffffff; int alpha=255; int accent=0xffffff; int accentAlpha=255; };
+struct CountdownLook { int style=1; int color=0xffffff; int alpha=255; int accent=0xffffff; int accentAlpha=255; bool customColor=false; };
 inline constexpr int kCountdownStyles=3;
 inline constexpr int kCountdownSquare=152;
 constexpr bool CountdownIsSquare(int style){return style!=1;}

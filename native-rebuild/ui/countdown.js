@@ -71,7 +71,7 @@ export function countdownPage(state,tab='settings'){
     `<div class="settings-details"><h3>${t('功能说明','About this widget')}</h3><p>${h(description)}</p>
       <p>${t('默认倒数到下一个春节。「日子」里可以换成元旦、劳动节、端午、中秋、国庆、圣诞，这些节日每年自动换到下一次；选「自定义」后用自己的标题和日期。','It starts on the next Spring Festival. Day offers New Year’s Day, Labour Day, the Dragon Boat and Mid-Autumn festivals, National Day and Christmas, which move to their next date by themselves; Custom uses a title and date of your own.')}</p>
       <p>${t('「计数方式」选正数时从所选日期起累计天数，适合纪念日，显示为「已过去 N 天」。倒数时打开「每年重复」，生日、纪念日每年自动续上。','With Count up the days since the chosen date add up, which suits an anniversary; shown as the days since. With Count down, Repeat every year keeps a birthday or anniversary coming round.')}</p>
-      <p>${t('样式一是长条，样式二、三是方形。文字默认白色，可调；样式三的天数用强调色，默认也是白色，可以单独改。想同时看几个日子，在组件上右键「新建倒数日」，每个都能单独设置。','Style 1 is a strip, styles 2 and 3 squares. Text is white by default and can be changed; style 3 shows the days in the accent colour, also white by default, which can be set on its own. For several days at once, right-click the widget and choose New countdown; each has its own settings.')}</p>
+      <p>${t('样式一是长条，样式二、三是方形。玻璃上的文字会随背景明暗自动调整，也可自行选色。样式三的天数用强调色，默认白色，可以单独改。想同时看几个日子，在组件上右键「新建倒数日」，每个都能单独设置。','Style 1 is a strip, styles 2 and 3 squares. Text adapts to the glass background unless you pick a color. Style 3 shows the days in the accent colour, white by default, which can be set on its own. For several days at once, right-click the widget and choose New countdown; each has its own settings.')}</p>
     </div>`;
   return settingsFrame({title:t('倒数日','Countdown'),description,tab,body,status:countdownStatus(state),error:state.countdownStatus==='error',scope:'countdown'});
 }

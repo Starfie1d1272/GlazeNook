@@ -158,13 +158,13 @@ test("application snapshots require complete confirmed fields and finite progres
 
 test("settings navigation returns to the prior page without resetting wallpaper state", () => {
   let state = initialState();
-  state = reduce(state, { type: "navigate", view: "wallpaperOfficial" });
+  state = reduce(state, { type: "navigate", view: "wallpaperLocal" });
   state = reduce(state, { type: "wallpaper-page", page: 3 });
   state = reduce(state, { type: "navigate", view: "applicationSettings" });
   assert.equal(state.view, "applicationSettings");
   state = reduce(state, { type: "back" });
-  assert.equal(state.view, "wallpaperOfficial");
-  assert.equal(state.wallpaperBrowse.official.page, 3);
+  assert.equal(state.view, "wallpaperLocal");
+  assert.equal(state.wallpaperBrowse.local.page, 3);
 });
 
 test("disconnected and throwing hosts fail new commands without claiming persistence", () => {

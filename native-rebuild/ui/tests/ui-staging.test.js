@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdir,mkdtemp,readFile,writeFile,access} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,readFile,writeFile,access} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -12,6 +12,7 @@ test('UI staging excludes browser evidence and removes artifacts from incrementa
   const artifacts=path.join(repo,'build-artifacts/ui-staging-tests');
   await mkdir(artifacts,{recursive:true});
   const root=await mkdtemp(path.join(artifacts,'case-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
   const source=path.join(root,'source'),destination=path.join(root,'staged');
   const header=path.join(root,'generated/ui_integrity_manifest.h');
   const put=async(base,relative,text='fixture')=>{

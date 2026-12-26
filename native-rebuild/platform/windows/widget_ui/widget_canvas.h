@@ -14,6 +14,8 @@ enum class WidgetTextWeight { Light=300,Normal=400,Medium=500,Semibold=600,Bold=
 // factories are weakly shared and released with the last canvas.
 class WidgetCanvas final {
 public:
+    // Applies to default text only. Explicit colours and accents bypass it.
+    std::uint32_t defaultInk = 0xffffff;
     WidgetCanvas();
     ~WidgetCanvas();
     WidgetCanvas(const WidgetCanvas&)=delete;

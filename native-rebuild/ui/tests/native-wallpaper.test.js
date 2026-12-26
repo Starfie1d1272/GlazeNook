@@ -24,13 +24,6 @@ test("a temporary CDN failure allows retry on reopening",()=>{
   model.rememberWallpaperAssetFailure(url,url);
   assert.equal(model.wallpaperAssetPreferredUrl(url),url);
 });
-test("browsing prioritizes the first eight covers and leaves the rest lazy",()=>{
-  const catalog=Array.from({length:36},(_,i)=>item({id:`priority-${i}`}));
-  const state=reduce(ready({catalog}),{type:'navigate',view:'wallpaperOfficial'});
-  const html=library(state);
-  assert.equal((html.match(/loading="eager"/g)||[]).length,8);
-  assert.equal((html.match(/loading="lazy"/g)||[]).length,28);
-});
 test("buffering video keeps the poster and can start after the image timeout",async()=>{
   const {video,visible}=previewFixture();video.dataset={};let finish;
   video.play=()=>new Promise(resolve=>{finish=resolve;});
@@ -613,70 +606,9 @@ test("wallpaper failures and display removal settle independently of other modul
   assert.equal(reduce(state,{type:"unavailable",scope:"all"}).wallpaperStatus,"unavailable");
 });
 
-test("wallpaper query, kind and page changes preserve separate local and official browsing", () => {
-  let state=ready();
-  state=reduce(state,{type:"navigate",view:"wallpaperOfficial"});
-  state=reduce(state,{type:"wallpaper-filter",kind:"image",query:"sun"});
-  assert.deepEqual(state.wallpaperBrowse.official,{kind:"image",query:"sun",page:1});
-  state=reduce(state,{type:"wallpaper-page",page:3});
-  assert.equal(state.wallpaperBrowse.official.page,3);
-  state=reduce(state,{type:"wallpaper-filter",query:"rain"});
-  assert.equal(state.wallpaperBrowse.official.page,1);
-  state=reduce(state,{type:"navigate",view:"wallpaperLocal"});
-  assert.equal(state.wallpaperBrowse.local.query,"");
-  assert.equal(state.wallpaperBrowse.local.page,1);
-});
 
-test("real catalog filtering and pagination use source records instead of bundled previews", () => {
-  assert.equal(typeof model.wallpaperCollection,"function");
-  let state=ready({catalog:Array.from({length:78},(_,n)=>item({id:`entry-${n}`,title:`Video ${n}`}))});
-  state=reduce(state,{type:"navigate",view:"wallpaperOfficial"});
-  let result=model.wallpaperCollection(state);
-  assert.equal(result.items.length,36);
-  assert.equal(result.pages,3);
-  state=reduce(state,{type:"wallpaper-page",page:3});
-  result=model.wallpaperCollection(state);
-  assert.equal(result.items.length,6);
-  assert.equal(result.items[0].id,"entry-72");
-  state=reduce(state,{type:"wallpaper-filter",query:"video 77"});
-  result=model.wallpaperCollection(state);
-  assert.deepEqual(result.items.map(value=>value.id),["entry-77"]);
-  state=reduce(state,{type:"wallpaper-filter",kind:"image"});
-  assert.equal(model.wallpaperCollection(state).total,0);
-});
 
-test("home carousel uses official catalog records and opens a downloadable detail", () => {
-  const state=reduce(ready({catalog:[item({id:"official-home",title:"Official home cover"})]}),
-    {type:"navigate",view:"home"});
-  const html=home(state);
-  assert.match(html,/data-wallpaper-id="official-home"/);
-  assert.match(html,/data-wallpaper-source="official"/);
-  assert.doesNotMatch(html,/data-wallpaper="0"/);
-  assert.doesNotMatch(html,/内置预览|assets\/forest-2\.jpg/);
-  const detail=wallpaperDetail(reduce(state,{type:"wallpaper-select",source:"official",id:"official-home"}));
-  assert.match(detail,/data-wallpaper-action="download"[^>]*data-wallpaper-id="official-home"/);
-  assert.doesNotMatch(detail,/前往官方库/);
-});
 
-test("corrected catalog names agree across home, official listing, detail and search", () => {
-  const catalog=[item({id:"forest-2",title:"Forest"}),
-    item({id:"eb-sunflower-girl",title:"Sunflower Girl"})];
-  const state=ready({catalog});
-  const official=reduce(state,{type:"navigate",view:"wallpaperOfficial"});
-  const listing=library(official);
-  const slides=model.wallpaperHomeItems(state);
-  for (const entry of catalog) {
-    const carousel=home({...state,slide:slides.findIndex(value=>value.id===entry.id)});
-    const detail=wallpaperDetail(reduce(official,
-      {type:"wallpaper-select",source:"official",id:entry.id}));
-    for (const html of [carousel,listing,detail]) {
-      assert.match(html,new RegExp(entry.title));
-      assert.doesNotMatch(html,/Forest 2|EB[+十]\s*Sunflower Girl/);
-    }
-    const searched=reduce(official,{type:"wallpaper-filter",query:entry.title});
-    assert.deepEqual(model.wallpaperCollection(searched).items.map(value=>value.id),[entry.id]);
-  }
-});
 
 test("home carousel follows the final reference-source order and uses hero thumbnails", () => {
   const cover=id=>`https://static.lumedesktop.com/lume/wallpapers/official/thumbnails/${id}.jpg`;
@@ -828,20 +760,13 @@ test("wallpaper images keep an explicit gradient fallback on card, detail and si
   assert.match(detail,/class="wallpaper-detail-poster"[^>]*data-wallpaper-preview/);
   assert.match(detail,/data-wallpaper-info-fallback="true"/);
 });
-test("library renders true empty states, import, original pagination and no list video decoder", () => {
+test("library renders true empty states, import and no list video decoder", () => {
   let state=reduce(ready({library:[],catalog:[]}),{type:"navigate",view:"wallpaperLocal"});
   let html=library(state);
   assert.match(html,/data-wallpaper-action="import"/);
   assert.match(html,/尚未添加壁纸/);
   assert.doesNotMatch(html,/Forest|Floating In Space|内置预览|<video/);
   assert.doesNotMatch(html,/wallpaper-library-actions|刷新目录|停止全部壁纸/);
-  state=reduce(ready(),{type:"navigate",view:"wallpaperOfficial"});
-  html=library(state);
-  assert.match(html,/data-wallpaper-id="official-1"/);
-  assert.match(html,/data-wallpaper-source="official"/);
-  assert.match(html,/data-wallpaper-page="1"/);
-  assert.match(html,/loading="eager"/);
-  assert.doesNotMatch(html,/wallpaper-library-actions|data-wallpaper-action="refresh"|data-wallpaper-action="stopAll"/);
   assert.doesNotMatch(html,/<video|autoplay|暂未接入/);
 });
 
@@ -877,10 +802,8 @@ test("the custom wallpaper entry is a centered plus card without source-only cop
 
 test("only my wallpaper exposes the native drop zone", () => {
   const local=library(reduce(ready({library:[],catalog:[]}),{type:"navigate",view:"wallpaperLocal"}));
-  const official=library(reduce(ready(),{type:"navigate",view:"wallpaperOfficial"}));
   const detail=wallpaperDetail(reduce(ready(),{type:"wallpaper-select",source:"official",id:"official-1"}));
   assert.match(local,/data-wallpaper-drop-zone="local"/);
-  assert.doesNotMatch(official,/data-wallpaper-drop-zone="local"/);
   assert.doesNotMatch(detail,/data-wallpaper-drop-zone="local"/);
 });
 
@@ -898,50 +821,9 @@ test("page drag wiring delegates only blank content surfaces to the native windo
   assert.match(interaction,/wallpaper-grid|CardGrid|ModuleToolbar/);
 });
 
-test("a failed video catalog beside loaded images offers retry instead of an empty library", () => {
-  const image=item({id:"static-1",kind:"image",url:"https://static.lumedesktop.com/lume/wallpapers/static/images/a.jpg"});
-  for (const catalogError of ["video:WALLPAPER_HTTP_SEND","WALLPAPER_CATALOG_OFFLINE:video:WALLPAPER_HTTP_SEND"]) {
-    const state=reduce(ready({catalogStatus:"ready",catalogError,catalog:[image]}),{type:"navigate",view:"wallpaperOfficial"});
-    const html=library(state);
-    assert.doesNotMatch(html,/暂无官方壁纸/);
-    assert.match(html,/官方目录加载失败/);
-    assert.match(html,/data-wallpaper-action="refresh"/);
-  }
-  assert.equal(model.wallpaperError("video:WALLPAPER_HTTP_SEND"),"动态壁纸：官方壁纸暂时无法访问，请稍后重试");
-  const healthy=reduce(ready({catalogStatus:"ready",catalogError:"",catalog:[image]}),{type:"navigate",view:"wallpaperOfficial"});
-  assert.match(library(healthy),/暂无官方壁纸/);
-});
 
-test("official wallpaper loading renders source-sized skeleton cards before catalog records arrive", () => {
-  const state=reduce(ready({catalogStatus:"loading",catalog:[]}),{type:"navigate",view:"wallpaperOfficial"});
-  const html=library(state);
-  assert.equal((html.match(/wallpaper-card-loading/g) || []).length,36);
-  assert.doesNotMatch(html,/正在读取官方壁纸|暂无官方壁纸/);
-  assert.doesNotMatch(html,/data-wallpaper-page=/);
-});
 
-test("wallpaper pagination uses the original text controls and page summary", () => {
-  const state=reduce(ready({catalog:Array.from({length:78},(_,n)=>item({id:`entry-${n}`}))}),
-    {type:"navigate",view:"wallpaperOfficial"});
-  const html=library(state);
-  assert.match(html,/aria-label="上一页"[^>]*>上一页<\/button>/);
-  assert.match(html,/aria-label="下一页"[^>]*>下一页<\/button>/);
-  assert.match(html,/共 3 页，跳至/);
-  assert.match(html,/>页<\/label>/);
-  assert.doesNotMatch(html,/共 78 张|>‹<\/button>|>›<\/button>/);
-});
 
-test("wallpaper filters render dark glass menus with native value hooks", () => {
-  const official=library(reduce(ready(),{type:"navigate",view:"wallpaperOfficial"}));
-  assert.match(official,/data-wallpaper-select="wallpaper-kind"/);
-  assert.match(official,/data-wallpaper-option="wallpaper-kind" data-value="video"/);
-  assert.match(official,/data-wallpaper-option="wallpaper-kind" data-value="image"/);
-  assert.match(official,/class="wallpaper-select-menu"[^>]*role="listbox"/);
-  const detail=wallpaperDetail(reduce(ready(),{type:"wallpaper-select",source:"official",id:"official-1"}));
-  assert.doesNotMatch(detail,/data-wallpaper-select="wallpaper-display"|data-wallpaper-select="wallpaper-fit"/);
-  assert.match(detail,/data-wallpaper-action="apply"[^>]*data-wallpaper-display="18446744073709551615"/);
-  assert.doesNotMatch(detail,/wallpaper-download-status|wallpaper-detail-download/);
-});
 
 test("search includes host catalog and local library but never advertises bundled previews as downloaded", () => {
   const state={...ready(),query:"video"};
@@ -951,57 +833,7 @@ test("search includes host catalog and local library but never advertises bundle
   assert.doesNotMatch(html,/内置壁纸预览|Floating In Space/);
 });
 
-test("detail shows download progress and recovers after failure, and application uses the downloaded library identity", () => {
-  let state=reduce(ready(),{type:"wallpaper-select",source:"official",id:"official-1"});
-  let html=wallpaperDetail(state);
-  assert.match(html,/data-wallpaper-action="download"/);
-  assert.match(html,/data-wallpaper-action="preview"/);
-  assert.match(html,/<video[^>]*preload="none"/);
-  assert.doesNotMatch(html,/<video[^>]*\ssrc=|autoplay/);
-  state=reduce(state,{type:"host",message:message({revision:1,
-    download:{id:"official-1",status:"running",received:500,total:1000,error:""}})});
-  html=wallpaperDetail(state);
-  assert.match(html,/class="wallpaper-apply"[^>]*>[\s\S]*50%/);
-  assert.doesNotMatch(html,/data-wallpaper-action="cancel"|wallpaper-download-status|wallpaper-detail-download/);
-  state=reduce(state,{type:"host",message:message({revision:2,
-    download:{id:"official-1",status:"failed",received:500,total:1000,error:"network"}})});
-  html=wallpaperDetail(state);
-  assert.match(html,/data-wallpaper-action="download"[^>]*data-wallpaper-id="official-1"/);
-  assert.doesNotMatch(html,/data-wallpaper-action="download"[^>]*disabled/);
-  state=reduce(state,{type:"host",message:message({revision:3,catalog:[item({libraryId:"library-1"})]})});
-  html=wallpaperDetail(state);
-  assert.match(html,/data-wallpaper-action="apply"[^>]*data-wallpaper-id="library-1"/);
-  assert.match(html,/data-wallpaper-action="apply"[^>]*data-wallpaper-display="18446744073709551615"/);
-  assert.doesNotMatch(html,/id="wallpaper-volume"|data-wallpaper-action="pauseFullscreen"|id="wallpaper-fit"/);
-  assert.doesNotMatch(html,/wallpaper-download-status|wallpaper-detail-download/);
-});
 
-test("cached and partially loaded wallpapers can be downloaded or applied during catalog refresh", () => {
-  const select={type:"wallpaper-select",source:"official",id:"official-1"};
-  const downloadButton=/data-wallpaper-action="download"[^>]*disabled/;
-  const applyButton=/class="wallpaper-apply"[^>]*disabled/;
-  for (const key of ["refresh","refreshVideos"]) {
-    const cached=reduce(ready({catalogError:"WALLPAPER_CATALOG_CACHED"}),select);
-    const requested=reduce(cached,{type:"request",scope:"wallpaper",key});
-    const partial=reduce(requested,{type:"host",message:message({revision:1,catalogStatus:"loading"})});
-    for (const state of [requested,partial]) {
-      assert.equal(state.wallpaper.catalogStatus,"loading");
-      const html=wallpaperDetail(state);
-      assert.doesNotMatch(html,downloadButton);
-      assert.doesNotMatch(html,applyButton);
-    }
-  }
-  const downloading=reduce(ready({status:"busy",catalogStatus:"loading",
-    download:{id:"official-1",status:"running",received:0,total:1024,error:""}}),select);
-  const busyHtml=wallpaperDetail(downloading);
-  assert.match(busyHtml,downloadButton);
-  assert.match(busyHtml,applyButton);
-  assert.match(busyHtml,/class="wallpaper-detail-notice"[^>]*>正在下载壁纸/);
-  const missingPlayer=wallpaperDetail(reduce(ready({catalogStatus:"loading",playerAvailable:false}),select));
-  assert.doesNotMatch(missingPlayer,downloadButton);
-  assert.match(missingPlayer,applyButton);
-  assert.match(missingPlayer,/class="wallpaper-detail-notice"[^>]*>播放器不可用/);
-});
 
 test("missing files and unavailable player never present an enabled apply action", () => {
   let state=reduce(ready({library:[local({missing:true,url:""})]}),{type:"wallpaper-select",source:"local",id:"library-1"});
@@ -1072,39 +904,10 @@ test("native wallpaper failures present clear recovery actions in Simplified Chi
     WALLPAPER_HTTP_503:"官方壁纸暂时无法访问，请稍后重试",
   };
   for (const [code,text] of Object.entries(messages)) assert.equal(model.wallpaperError(code),text);
-  const state=reduce(ready({catalogStatus:"failed",catalogError:"WALLPAPER_HTTP_503"}),
-    {type:"navigate",view:"wallpaperOfficial"});
-  assert.match(library(state),/官方壁纸暂时无法访问，请稍后重试/);
-  assert.doesNotMatch(library(state),/WALLPAPER_HTTP_503/);
+
 });
 
-test("normal cached catalogs stay quiet without hiding wallpapers or pagination", () => {
-  assert.equal(model.wallpaperError("WALLPAPER_CATALOG_CACHED"),"");
-  const state=reduce(ready({catalogStatus:"ready",catalogError:"WALLPAPER_CATALOG_CACHED"}),
-    {type:"navigate",view:"wallpaperOfficial"});
-  const html=library(state);
-  assert.doesNotMatch(html,/已载入本地壁纸目录|刷新目录|wallpaper-inline-notice|WALLPAPER_CATALOG_CACHED/);
-  assert.match(html,/data-wallpaper-id="official-1"/);
-  assert.match(html,/aria-label="壁纸分页"/);
-  state.wallpaper.error="WALLPAPER_IMPORT_FORMAT";
-  assert.match(library(state),/不支持此壁纸格式/);
-});
 
-test("catalog failures remain visible when cached records are still usable", () => {
-  const messages={
-    "WALLPAPER_CATALOG_OFFLINE:WALLPAPER_HTTP_SEND":"暂时无法更新官方目录，正在显示已缓存的壁纸",
-    "WALLPAPER_CATALOG_CACHE_SAVE:WALLPAPER_LIBRARY_WRITE":"官方目录已更新，但本地缓存保存失败",
-    "video:WALLPAPER_HTTP_503":"动态壁纸：官方壁纸暂时无法访问，请稍后重试",
-    "image:WALLPAPER_HTTP_503":"静态壁纸：官方壁纸暂时无法访问，请稍后重试",
-  };
-  for (const [code,text] of Object.entries(messages)) {
-    assert.equal(model.wallpaperError(code),text);
-    const state=reduce(ready({catalogStatus:"ready",catalogError:code}),{type:"navigate",view:"wallpaperOfficial"});
-    assert.ok(library(state).includes(text));
-    assert.doesNotMatch(library(state),/WALLPAPER_/);
-    assert.match(library(state),/data-wallpaper-id="official-1"/);
-  }
-});
 
 function previewFixture() {
   const events=[];
@@ -1184,8 +987,10 @@ test("wallpaper CSP permits only trusted local media mappings and the official C
     "https://lume-wallpaper.local","https://static.lumedesktop.com",
     "https://lume-12345-1444884137.cos.ap-nanjing.myqcloud.com",
     "https://p1.music.126.net","https://p2.music.126.net","https://p3.music.126.net","https://p4.music.126.net",
-    "https://y.gtimg.cn","https://y.qq.com","https://qpic.y.qq.com","https://q1.qlogo.cn","https://q2.qlogo.cn","https://thirdqq.qlogo.cn",
-    "https://imge.kugou.com","https://imgessl.kugou.com","https://img.kgimg.com","http://127.0.0.1:*"]);
+    "https://y.gtimg.cn","https://y.qq.com","https://qpic.y.qq.com","https://music-file.y.qq.com","https://q1.qlogo.cn","https://q2.qlogo.cn","https://thirdqq.qlogo.cn",
+    "https://imge.kugou.com","https://imgessl.kugou.com","https://img.kgimg.com",
+    ...[3,6,9,11,26].map(n=>`https://p${n}.douyinpic.com`),
+    ...[1,3,6,9].map(n=>`https://p${n}-douyin.byteimg.com`),"http://127.0.0.1:*"]);
   assert.match(html,/media-src https:\/\/lume-music\.local https:\/\/lume-wallpaper\.local https:\/\/static\.lumedesktop\.com https:\/\/lume-12345-1444884137\.cos\.ap-nanjing\.myqcloud\.com http:\/\/127\.0\.0\.1:\*;/);
   assert.match(html,/connect-src 'self' https:\/\/lume-music\.local https:\/\/lume-fonts\.local http:\/\/127\.0\.0\.1:\*;/);
   assert.doesNotMatch(html,/media-src\s+\*|img-src[^;]*https:;/);

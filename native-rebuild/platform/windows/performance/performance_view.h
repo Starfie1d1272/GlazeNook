@@ -9,7 +9,7 @@ std::wstring PerformanceMemory(const performance::Snapshot&);
 // user chooses (white by default), as the time widget's 组件颜色 is.
 // 样式三 is a 190x190 square: concentric rings (CPU outermost, then memory
 // and GPU) above the three readings, in that same chosen colour.
-struct PerformanceLook { int style=1; int color=0xffffff; int alpha=255; };
+struct PerformanceLook { int style=1; int color=0xffffff; int alpha=255; bool customColor=false; };
 inline constexpr int kPerformanceStyles=3;
 inline constexpr int kPerformanceSquare=190;
 inline constexpr int kPerformanceMinimumSquare=152;

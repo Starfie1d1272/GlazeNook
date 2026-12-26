@@ -47,9 +47,10 @@ export function reduceSystemFeatureState(state,event) {
     const m=event.message;
     if(m.type==="taskbar-state") {
       if(m.revision<state.taskbarRevision)return state;
-      const failed=!!m.error || m.loadStatus==="failed" || m.pendingRecovery ||
-        (m.enabled&&!m.running) || (!m.enabled&&m.running&&!m.autoHideDemand);
-      const pending=m.applying || (state.taskbarRequestRevision!==null && m.revision<=state.taskbarRequestRevision && !failed);
+      const discovering=m.error==="discover" && m.discoverRetryPending===true;
+      const failed=m.loadStatus==="failed" || (!discovering && (!!m.error || m.pendingRecovery ||
+        (m.enabled&&!m.running) || (!m.enabled&&m.running&&!m.autoHideDemand)));
+      const pending=m.applying || (discovering && state.taskbarRequestRevision!==null) || (state.taskbarRequestRevision!==null && m.revision<=state.taskbarRequestRevision && !failed);
       const transparencyRequested=m.transparencyRequested ?? (m.enabled && m.transparentTaskbar);
       const confirmed=(!transparencyRequested||m.effectStatus==='applied') &&
         (!((m.enabled&&m.autoHideTaskbar)||m.autoHideDemand)||m.hideApplied===true);
@@ -61,7 +62,7 @@ export function reduceSystemFeatureState(state,event) {
       // feature as off until the apply completes.
       const preferences=m.applying && state.taskbarRequestRevision!==null ? {enabled:state.taskbar.enabled,transparentTaskbar:state.taskbar.transparentTaskbar,autoHideTaskbar:state.taskbar.autoHideTaskbar,hideBehavior:state.taskbar.hideBehavior} : {enabled,transparentTaskbar,autoHideTaskbar,hideBehavior};
       return {...state,taskbar:{...preferences,running,applying,pendingRecovery,taskbars,mode,
-        transparencyRequested,effectStatus:m.effectStatus || (transparencyRequested?'pending':'inactive'),taskbarType:m.taskbarType||'unknown',stage:m.stage||'',hresult:m.hresult||0,
+        discoverRetryPending:discovering,transparencyRequested,effectStatus:m.effectStatus || (transparencyRequested?'pending':'inactive'),taskbarType:m.taskbarType||'unknown',stage:m.stage||'',hresult:m.hresult||0,
         registeredTaskbars:m.registeredTaskbars||0,backgrounds:m.backgrounds||0,appliedTaskbars:m.appliedTaskbars||0,
         hideApplied:m.hideApplied===true,effectiveAutoHide:m.effectiveAutoHide===true,fullyHidden:m.fullyHidden===true,autoHideDemand:m.autoHideDemand===true},
         taskbarRevision:m.revision,taskbarRequestRevision:pending?state.taskbarRequestRevision:null,

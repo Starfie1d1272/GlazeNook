@@ -54,6 +54,7 @@ function eventDetails(message) {
   ]) {
     if (typeof message[key] === "string" && message[key]) details[key] = text(message[key], MAX_TEXT);
   }
+  if (message.discoverRetryPending === true) details.discoverRetryPending = true;
   if (message.download && typeof message.download === "object" &&
       typeof message.download.status === "string" && message.download.status !== "idle")
     details.downloadStatus = sanitizeCode(message.download.status);
@@ -62,7 +63,7 @@ function eventDetails(message) {
 
 const healthFields = {
   "dock-state": ["enabled", "running", "pinned", "added", "visibleItems", "layersVisible", "materialStatus", "loadStatus", "error"],
-  "taskbar-state": ["enabled", "running", "transparentTaskbar", "autoHideTaskbar", "applying", "pendingRecovery", "taskbars", "mode", "error", "loadStatus",
+  "taskbar-state": ["enabled", "running", "transparentTaskbar", "autoHideTaskbar", "applying", "pendingRecovery", "discoverRetryPending", "taskbars", "mode", "error", "loadStatus",
     "effectStatus", "taskbarType", "stage", "hresult", "registeredTaskbars", "backgrounds", "appliedTaskbars", "hideApplied", "effectiveAutoHide", "fullyHidden", "autoHideDemand", "transparencyRequested"],
   "wallpaper-state": ["status", "loadStatus", "catalogStatus", "catalogError", "playerAvailable", "pauseFullscreen"],
   "icons-state": ["enabled", "running", "desktops", "autoHidden", "pendingRestores", "loadStatus", "error"],
@@ -131,7 +132,7 @@ function validNativeHealth(value) {
   const allowed = ["at", "status", "result", "error", "action", "mode", "layout", "loadStatus",
     "catalogStatus", "catalogError", "weatherError", "materialStatus",
     "enabled", "running", "visible", "loaded", "layersVisible", "transparentTaskbar", "autoHideTaskbar",
-    "applying", "pendingRecovery", "playerAvailable", "pauseFullscreen", "loading", "hasWeather",
+    "applying", "pendingRecovery", "discoverRetryPending", "playerAvailable", "pauseFullscreen", "loading", "hasWeather",
     "visibleItems", "pinned", "added", "taskbars", "desktops", "autoHidden", "pendingRestores",
     "count", "hosts", "hooks", "pendingCleanup", "effectStatus", "taskbarType", "stage", "hresult", "registeredTaskbars", "backgrounds", "appliedTaskbars",
     "hideApplied", "effectiveAutoHide", "fullyHidden", "autoHideDemand", "transparencyRequested"];
@@ -146,7 +147,7 @@ function validNativeHealth(value) {
     "catalogStatus", "catalogError", "weatherError", "materialStatus", "effectStatus", "taskbarType", "stage"].some(key =>
       value[key] !== undefined && !/^[A-Za-z0-9_.:-]{0,96}$/.test(value[key]))) return false;
   for (const key of ["enabled", "running", "visible", "loaded", "layersVisible", "transparentTaskbar",
-      "autoHideTaskbar", "applying", "pendingRecovery", "playerAvailable", "pauseFullscreen", "loading", "hasWeather",
+      "autoHideTaskbar", "applying", "pendingRecovery", "discoverRetryPending", "playerAvailable", "pauseFullscreen", "loading", "hasWeather",
       "hideApplied", "effectiveAutoHide", "fullyHidden", "autoHideDemand", "transparencyRequested"])
     if (value[key] !== undefined && typeof value[key] !== "boolean") return false;
   for (const key of ["visibleItems", "pinned", "added", "taskbars", "desktops", "autoHidden", "pendingRestores",
@@ -166,7 +167,7 @@ function sanitizeNativeHealth(value) {
       result[key] = key === "error" ? sanitizeCode(value[key]) || text(value[key], MAX_TEXT) : text(value[key], MAX_TEXT);
   }
   for (const key of ["enabled", "running", "visible", "loaded", "layersVisible", "transparentTaskbar",
-      "autoHideTaskbar", "applying", "pendingRecovery", "playerAvailable", "pauseFullscreen", "loading", "hasWeather",
+      "autoHideTaskbar", "applying", "pendingRecovery", "discoverRetryPending", "playerAvailable", "pauseFullscreen", "loading", "hasWeather",
       "hideApplied", "effectiveAutoHide", "fullyHidden", "autoHideDemand"])
     if (typeof value[key] === "boolean") result[key] = value[key];
   for (const key of ["visibleItems", "pinned", "added", "taskbars", "desktops", "autoHidden", "pendingRestores",
@@ -247,7 +248,7 @@ function localMismatches(type, snapshot) {
   if (type === "dock-state" && snapshot.running === true && snapshot.layersVisible === false) {
     result.push({component: "dock", expected: "layers-visible", actual: "hidden", confidence: "confirmed"});
   }
-  if (type === "taskbar-state" && (snapshot.transparencyRequested ?? snapshot.transparentTaskbar) === true && snapshot.applying !== true) {
+  if (type === "taskbar-state" && (snapshot.transparencyRequested ?? snapshot.transparentTaskbar) === true && snapshot.applying !== true && snapshot.discoverRetryPending !== true) {
     if (snapshot.effectStatus === 'failed')
       result.push({component: "taskbar", expected: "transparent-background-applied", actual: "background-apply-failed", confidence: "confirmed"});
     else if (snapshot.running === false)
@@ -300,7 +301,8 @@ function sanitizeHealthMap(value) {
 // a superseded taskbar request) are not failures and are not kept as events.
 function meaningfulDetails(type, details) {
   if (details.kind === "effect-mismatch") return true;
-  const error = type === "taskbar-state" && details.error === "cancelled" ? "" : details.error;
+  const error = type === "taskbar-state" && (details.error === "cancelled" ||
+    (details.error === "discover" && details.discoverRetryPending === true)) ? "" : details.error;
   const catalogError = details.catalogError === "WALLPAPER_CATALOG_CACHED" ? "" : details.catalogError;
   return Boolean(error || catalogError ||
     ["failed", "error", "blocked", "degraded"].includes(details.status) ||

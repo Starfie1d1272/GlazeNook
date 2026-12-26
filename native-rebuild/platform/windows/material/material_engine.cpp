@@ -1,4 +1,5 @@
 #include "material_api.h"
+#include "automatic_ink.h"
 #include "material_diagnostics.h"
 #include "context_mutex.h"
 #include "../lume_window_ids.h"
@@ -849,6 +850,9 @@ bool InitializeAndRun(GlassInstance* glass) {
   ComPtr<ID3D11PixelShader> studioShader;
   ComPtr<ID3D11BlendState> overlayBlend;
   // V7 content layer resources (render worker only).
+  ComPtr<ID3D11Texture2D> inkSamples;
+  bool inkPending = false, inkDirty = false, darkInk = false, inkKnown = false;
+  ULONGLONG nextInkSample = 0;
   ComPtr<ID3D11PixelShader> contentShader;
   ComPtr<ID3D11Buffer> contentConstants;  // b1: x = content alpha multiplier
   ComPtr<ID3D11Texture2D> contentTexture;
@@ -1198,6 +1202,21 @@ bool InitializeAndRun(GlassInstance* glass) {
       std::unique_lock<lume::material::ContextMutex>& lock;
       ~ClearBindingsOnExit() { if (lock.owns_lock()) context->ClearState(); }
     } clearBindings{context.Get(), contextLock};
+    // Consume the previous frame without waiting for GPU completion, even
+    // on the last wake before the renderer goes idle.
+    if (inkPending) {
+      D3D11_MAPPED_SUBRESOURCE mapped{};
+      const HRESULT result = context->Map(inkSamples.Get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
+      inkPending = result == DXGI_ERROR_WAS_STILL_DRAWING;
+      if (SUCCEEDED(result)) {
+        const bool next = lume::material::DarkInk(static_cast<const uint32_t*>(mapped.pData), darkInk);
+        context->Unmap(inkSamples.Get(), 0);
+        if (!inkKnown || next != darkInk) {
+          inkKnown = PostMessageW(glass->owner, LumeMaterialInkChangedMessage, next, 0) != FALSE;
+          darkInk = next;
+        }
+      }
+    }
     // Buffers follow the lens exactly only at rest. While it moves they only
     // grow, with headroom, so a resizing lens (an opening launchpad, a
     // spreading island) does not reallocate the swap chain every 64 px.
@@ -1327,7 +1346,10 @@ bool InitializeAndRun(GlassInstance* glass) {
     }
     if (!replacingCanvas && GetTickCount64() >= motionUntil) standbyCanvas.reset();
     const unsigned revision = glass->revision.load();
-    if (presentedFrames >= 2 && GetTickCount64() >= motionUntil && !sceneChanged && !interactionDirty && revision == renderedRevision) {
+    // A move can finish inside the sample interval. Revisit the settled
+    // scene once on the existing idle wake, even if capture has gone quiet.
+    const bool settleInk = inkDirty && !inkPending && GetTickCount64() >= nextInkSample && scene.Presentable();
+    if (!settleInk && presentedFrames >= 2 && GetTickCount64() >= motionUntil && !sceneChanged && !interactionDirty && revision == renderedRevision) {
       // Capture frames and window events wake each consumer independently.
       // Keep a bounded fallback for missed shell events and capture retries.
       // Do not consume the swap-chain semaphore until a frame is needed.
@@ -1493,6 +1515,33 @@ bool InitializeAndRun(GlassInstance* glass) {
     context->OMSetRenderTargets(0, nullptr, nullptr);
     context->CopyResource(frameCanvas->feedTexture.Get(), frameCanvas->backbuffer.Get());
     if (!replacingCanvas) g_glassCaptureRegistry.PublishSurface(frameCanvas->window, feedBounds, frameCanvas->feedView.Get());
+    // Sample the rendered glass, never the desktop or the owner's text.
+    // Reuse a 36-byte staging row without introducing a polling timer.
+    inkDirty = lume::material::UsesAutomaticInk(glass->studioScope.load()) && scene.Presentable();
+    if (inkDirty && !inkPending && GetTickCount64() >= nextInkSample) {
+      inkDirty = false;
+      nextInkSample = GetTickCount64() + 250;
+      if (!inkSamples) {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = 9;
+        desc.Height = desc.ArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
+        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        device->CreateTexture2D(&desc, nullptr, inkSamples.GetAddressOf());
+      }
+      if (inkSamples) {
+        const int left = glass->lensX.load() - renderLeft, top = glass->lensY.load() - renderTop;
+        const int width = glass->lensWidth.load(), height = glass->lensHeight.load();
+        for (int i = 0; i < 9; ++i) {
+          const UINT x = std::clamp(left + (i % 3 + 1) * width / 4, 0, bufferWidth - 1);
+          const UINT y = std::clamp(top + (i / 3 + 1) * height / 4, 0, bufferHeight - 1);
+          const D3D11_BOX box{x, y, 0, x + 1, y + 1, 1};
+          context->CopySubresourceRegion(inkSamples.Get(), 0, i, 0, 0, frameCanvas->backbuffer.Get(), 0, &box);
+        }
+        inkPending = true;
+      }
+    }
     if (glass->outputSampleRequested.exchange(false)) {
       // Sample the shader output rather than the input backdrop.
       const int sampleX = (std::max)(0, (std::min)(bufferWidth - 1,

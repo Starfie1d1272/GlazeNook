@@ -1,4 +1,5 @@
 #include "apps/shell/desktop_application.h"
+#include "platform/windows/dock/status_bar.h"
 #include "platform/windows/folia_runtime_download.h"
 #include "apps/shell/desktop_service_lifecycle.h"
 #include "platform/windows/text_util.h"
@@ -35,6 +36,9 @@
 #include "apps/shell/diagnostic_job_session.h"
 #include "apps/shell/self_check.h"
 #include "core/application_settings/application_settings.h"
+#include "core/taskbar/taskbar_store.h"
+#include "platform/windows/application_settings/application_settings_ports.h"
+#include "platform/windows/application_settings/startup_task.h"
 #include "platform/windows/diagnostics/runtime_log.h"
 #include "apps/shell/island_adapter.h"
 #include "apps/shell/island_media_adapter.h"
@@ -528,7 +532,7 @@ struct DesktopApplication::State {
                     SetGamePreferences(settings);
                 }
                 Post(message);
-                if(!exiting){dynamicIsland.SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::TodoSheetWindow::SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::ControlCenterWindow::SetEnglish(applicationSettings.Preferences().language=="en");updateNotifications.SetLanguage(applicationSettings.Preferences().language=="en");updateNotifications.Wake();Wake();}
+                if(!exiting){dynamicIsland.SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::TodoSheetWindow::SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::ControlCenterWindow::SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::StatusBar::SetEnglish(applicationSettings.Preferences().language=="en");updateNotifications.SetLanguage(applicationSettings.Preferences().language=="en");updateNotifications.Wake();Wake();}
             },
             [this](const application_settings::Preferences::PerformanceSettings& settings) {
                 return wallpaper.SetPerformanceSettings(settings);
@@ -609,6 +613,8 @@ struct DesktopApplication::State {
                 if(report->action=="open-logs")OpenLogFolder();
                 else if(report->action=="open-help")
                     ShellExecuteW(window.Handle(),L"open",L"https://github.com/Starfie1d1272/Glimm/issues",nullptr,nullptr,SW_SHOWNORMAL);
+                else if(report->action=="open-releases")
+                    ShellExecuteW(window.Handle(),L"open",L"https://github.com/Starfie1d1272/Glimm/releases",nullptr,nullptr,SW_SHOWNORMAL);
                 else if(report->action=="copy")StartDiagnosticJob(DiagnosticJob::Copy,report->note);
                 else if(report->action=="self-check")StartDiagnosticJob(DiagnosticJob::Check,{});
                 else StartDiagnosticJob(DiagnosticJob::Report,report->note);
@@ -990,7 +996,7 @@ struct DesktopApplication::State {
         },stop(taskbar),[this]{return taskbar.HasWork()||(taskbar.Preferences().enabled&&taskbar.Preferences().transparentTaskbar);}});
         lifecycle.Add({"island",50,[this]{
             const bool english=applicationSettings.Preferences().language=="en";
-            dynamicIsland.SetEnglish(english);TodoSheetWindow::SetEnglish(english);ControlCenterWindow::SetEnglish(english);dynamicIsland.Restore();
+            dynamicIsland.SetEnglish(english);TodoSheetWindow::SetEnglish(english);ControlCenterWindow::SetEnglish(english);StatusBar::SetEnglish(english);dynamicIsland.Restore();
         },stop(dynamicIsland),[this]{return dynamicIsland.Running();}});
         lifecycle.Add({"music-desktop",70,[this]{if(!options.musicDesktop.path.empty()){musicDesktop.Restore();RestoreMusicDesktopExtras();}},
             [this]{for(auto& extra:musicDesktopExtras)if(extra)extra->Shutdown();musicDesktop.Shutdown();return true;},[this]{return musicDesktop.Running();}});
@@ -1097,6 +1103,18 @@ struct DesktopApplication::State {
         input.modules=ModuleStates();
         return input;
     }
+    static bool StartupTaskbarPending(const nlohmann::json& state) {
+        return state.value("applying",false)||state.value("discoverRetryPending",false);
+    }
+    void MaybeStartStartupCheck() {
+        if(!startupCheckPending||exiting||diagnosticJobs.Running())return;
+        auto input=DiagnosticInput({});
+        const auto state=input.modules.value("taskbar-state",nlohmann::json::object());
+        if(StartupTaskbarPending(state))return;
+        startupCheckError=state.value("error",std::string{});
+        startupCheckPending=false;
+        diagnosticJobs.Start(DiagnosticJob::StartupCheck,std::move(input),thread);
+    }
     void CreateReport(const std::string& note){StartDiagnosticJob(DiagnosticJob::Report,note);}
     void StartDiagnosticJob(DiagnosticJob kind,const std::string& note) {
         const bool page=kind!=DiagnosticJob::StartupCheck;
@@ -1160,10 +1178,16 @@ struct DesktopApplication::State {
             LogChecks(result->checks);
             PostReportState({{"status","done"},{"action","self-check"},{"checks",SelfChecksJson(result->checks)}});
             return;
-        case DiagnosticJob::StartupCheck:
+        case DiagnosticJob::StartupCheck: {
+            const auto state=nlohmann::json::parse(Utf8(taskbar.State()));
+            if(StartupTaskbarPending(state)||state.value("error",std::string{})!=startupCheckError) {
+                startupCheckPending=true;
+                return;
+            }
             LogChecks(result->checks);
             NotifyChecks(result->checks);
             return;
+        }
         }
     }
     void OpenLogFolder() {
@@ -1297,6 +1321,7 @@ struct DesktopApplication::State {
         if (!exiting) window.SetGameCovered(managerCovered);
         DrainMaterialCapturePermission();
         DrainReport();
+        MaybeStartStartupCheck();
         if(!BuiltInMusicEnabled()) {
             FeedMusicWidgets({});
             return;
@@ -1472,7 +1497,8 @@ struct DesktopApplication::State {
         diagnosticTray=trayAvailable?&tray:nullptr;
         // The tray window lives on this UI thread: it answers the hang probe.
         if(trayAvailable&&!options.verification)lume::platform::windows::diag::StartHangWatch(tray.Window());
-        if(trayAvailable&&!options.verification)StartDiagnosticJob(DiagnosticJob::StartupCheck,{});
+        startupCheckPending=trayAvailable&&!options.verification;
+        MaybeStartStartupCheck();
         if(!options.initialLoginCallback.empty()) {
             account.HandleCallback(options.initialLoginCallback);
             options.initialLoginCallback.clear();Open(ManagerPage::Account);
@@ -1606,6 +1632,8 @@ struct DesktopApplication::State {
     bool islandWeatherConsumer=false,calendarWeatherConsumer=false;
     std::map<std::string,std::string> tracedStates;
     DiagnosticJobSession diagnosticJobs;
+    bool startupCheckPending=false;
+    std::string startupCheckError;
     DesktopServiceLifecycle lifecycle;
 };
 DesktopApplication::DesktopApplication(HINSTANCE instance,DesktopApplicationOptions options):state_(std::make_unique<State>(instance,std::move(options))){}
@@ -1629,9 +1657,40 @@ int RunDesktopApplication(HINSTANCE instance){
     HANDLE singleton=CreateMutexW(nullptr,TRUE,product::ShellMutex);
     if(!singleton)return 1;
     if(GetLastError()==ERROR_ALREADY_EXISTS){
+        if (launch.kind == ShellLaunchKind::PrepareUninstall) { CloseHandle(singleton); return 3; }
         HWND existing=FindWindowW(lume::window_ids::TrayClass,nullptr);
         if(existing&&launch.kind!=lume::platform::windows::ShellLaunchKind::TrayOnly)PostMessageW(existing,lume::window_ids::TrayOpenMessage,0,0);
         CloseHandle(singleton);return 0;
+    }
+    if (launch.kind == ShellLaunchKind::PrepareUninstall) {
+        const auto finish = [&](int code) { ReleaseMutex(singleton); CloseHandle(singleton); return code; };
+        // Do not destroy the only recovery path after an abnormal shutdown.
+        // Reuse the same journal codec as the normal taskbar controller; it
+        // resolves ownership, including stale HWNDs, on launch and normal exit.
+        const auto root = GetRecordedDataRootForUninstall();
+        if (root.empty()) return finish(4);
+        const auto dir = std::filesystem::u8path(root);
+        std::error_code error;
+        const auto exists = std::filesystem::exists(dir, error);
+        if (error || (exists && !std::filesystem::is_directory(dir, error)) || error ||
+            (!exists && !std::filesystem::exists(dir.root_path(), error))) return finish(4);
+        const auto journalPath = dir / L"taskbar-state.json";
+        if (std::filesystem::exists(journalPath, error) && !std::filesystem::is_regular_file(journalPath, error))
+            return finish(4);
+        if (error) return finish(4);
+        LocalSettingsFileStore files;
+        lume::taskbar::RecordStore store(files);
+        const auto journal = store.Load(journalPath.u8string());
+        if (journal.state == lume::taskbar::LoadState::Failed || lume::taskbar::HasRecovery(journal.record))
+            return finish(4);
+        auto startup = CreateApplicationStartupRegistration(false);
+        lume::application_settings::StartupEntry entry;
+        if (!startup->Read(entry)) return finish(5);
+        const auto kind = lume::application_settings::ClassifyStartupEntry(entry, ApplicationSettingsExecutablePath());
+        if ((kind == lume::application_settings::StartupEntryKind::Current ||
+             kind == lume::application_settings::StartupEntryKind::Legacy) && !startup->Write({})) return finish(5);
+        if (!RemoveLegacyStartupTask()) return finish(5);
+        return finish(0);
     }
     // Both products can be installed. While testing, keep ownership of Explorer
     // desktop effects exclusive by taking the upstream singleton mutex too.
@@ -1647,7 +1706,6 @@ int RunDesktopApplication(HINSTANCE instance){
     lume::shell::DesktopApplicationOptions options;
     options.accountOptions.enabled=false;
     options.applicationSettings.updateEnabled=false;
-    options.applicationSettings.startupEnabled=false;
     // Resolve this product’s data root before constructing any session.
     std::string dataMoveError;
     lume::platform::windows::ApplyPendingDataMove(dataMoveError);
