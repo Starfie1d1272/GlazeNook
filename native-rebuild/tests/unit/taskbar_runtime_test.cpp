@@ -530,6 +530,7 @@ bool ProcessLifecycleRegression() {
             (L"lume-taskbar-dialog-status-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
              std::to_wstring(static_cast<int>(dialogError)) + L".json");
         TaskbarCoreProcessApi api;
+        api.shellReady = [] { return true; };
         api.readDialogFailure = [&](DWORD pid) {
             DWORD explorer = 0; GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr), &explorer);
             std::ofstream stream(statusFile, std::ios::binary | std::ios::trunc);
@@ -586,6 +587,7 @@ bool ProcessLifecycleRegression() {
             (L"lume-taskbar-reset-recovery-" + std::to_wstring(GetCurrentProcessId()) + L".json");
         int launches = 0; bool healthy = false;
         TaskbarCoreProcessApi api;
+        api.shellReady = [] { return true; };
         api.readDialogFailure = [&](DWORD pid) {
             if (healthy) return Error::None;
             DWORD explorer = 0; GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr), &explorer);
@@ -766,10 +768,16 @@ bool DiagnosticReportRegression() {
         TaskbarCoreTimings limits; limits.startTimeoutMs = 2000; limits.readySettleMs = 0;
         limits.stopTimeoutMs = 1000; limits.waitSliceMs = 10;
         limits.xamlWaitMs = 0;
+        bool shellReady = false;
+        TaskbarCoreProcessApi api;
+        api.shellReady = [&] { return shellReady; };
         TaskbarCoreProcess process(cancel, [&](bool, TaskbarCoreLaunch& launch) {
             launch.executable = FixtureExecutable(); launch.arguments = L"--taskbar-status-fixture";
             launch.diagnosticsFile = file; return Error::None;
-        }, limits);
+        }, limits, api);
+        Check(process.Start() == Error::Discover && !process.HasProcess(),
+              "a missing shell never starts even a verified production-like payload after wait expires");
+        shellReady = true;
         Check(process.Start() == Error::None && process.Ready(), "real subprocess status handshake confirms service readiness");
         Check(process.Transparency().effectStatus != "inactive", "status channel is read instead of assuming effect from a tray window");
         DWORD explorer = 0; GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr), &explorer);

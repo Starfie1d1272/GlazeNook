@@ -46,6 +46,8 @@ std::string GetWallpaperRootPathFor(const std::wstring& programFolder, const std
 // New profiles use <install>\Data when available. Existing profiles keep the
 // directory they actually used until the user chooses another one.
 std::string GetUserDataRootPath();
+// Read the recorded profile without creating directories or applying a pending move.
+std::string GetRecordedDataRootForUninstall();
 // Returns an error code or the empty string on success. Choosing the current
 // directory cancels a previous request. Neither operation moves live files.
 std::string SetDataDirectoryChoice(const std::string& directory, std::string& pending);

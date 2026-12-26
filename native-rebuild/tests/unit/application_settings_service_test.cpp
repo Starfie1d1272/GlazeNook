@@ -6,6 +6,13 @@
 
 using namespace lume::application_settings;
 namespace {
+Preferences Settings(std::string language, bool pauseFullscreen, bool autostart) {
+    Preferences value;
+    value.language = std::move(language);
+    value.performanceSettings.fullscreenBehavior = pauseFullscreen ? "pause" : "ignore";
+    value.autostart = autostart;
+    return value;
+}
 void Check(bool ok, const char* reason) {
     if (!ok) { std::cerr << "FAIL: " << reason << '\n'; std::exit(1); }
 }
@@ -74,7 +81,7 @@ struct RuntimeFixture {
         file.fail = true;
         failCall = calls + 2;
         Check(!service.SetBalancedMode(false) && runtime == false &&
-              service.State().preferences.balancedMode && service.State().error == "balanced-rollback" &&
+              (service.State().preferences.performanceSettings.fullscreenBehavior == "pause") && service.State().error == "performance-rollback" &&
               file.value.bytes == before, "failed rollback has no effect: runtime false and persisted preference true");
         file.fail = false;
     }
@@ -84,13 +91,16 @@ void VerifyFirstRunAutostart() {
     const auto enabled = EnabledStartupEntry(*StartupCommand(L"C:\\Program Files\\Lume\\LumeShell.exe"));
     Check(fresh.service.Load() && fresh.startup.writes == 0 && fresh.file.writes == 0,
           "首次加载保持只读");
-    Check(fresh.service.Restore() && SameStartupEntry(fresh.startup.value, enabled) &&
+    Check(fresh.service.Restore() && !fresh.startup.value.exists &&
+          !fresh.service.State().preferences.autostart && fresh.startup.writes == 0 && fresh.file.writes == 0,
+          "first launch leaves Windows startup untouched");
+    Check(fresh.service.SetAutostart(true) && SameStartupEntry(fresh.startup.value, enabled) &&
           fresh.service.State().preferences.autostart && fresh.file.writes == 1 &&
           DecodePreferences(fresh.file.value.bytes).preferences.autostart,
-          "首次恢复必须真实注册并持久化默认开启");
+          "explicit enabling registers and persists");
     const auto writes = fresh.startup.writes;
     Check(fresh.service.Restore() && fresh.startup.writes == writes && fresh.file.writes == 1,
-          "重复恢复不重复注册或保存");
+          "repeated restore preserves the explicit startup entry");
     Check(fresh.service.SetAutostart(false) && !fresh.startup.value.exists &&
           !DecodePreferences(fresh.file.value.bytes).preferences.autostart,
           "关闭同时删除本实例启动项并持久化");
@@ -99,13 +109,21 @@ void VerifyFirstRunAutostart() {
     Check(reopened.Restore() && !reopened.State().preferences.autostart &&
           fresh.startup.writes == disabledWrites, "已保存关闭在下一次启动仍保持关闭");
 
+    Fixture windowsDisabled;
+    windowsDisabled.startup.value = enabled;
+    windowsDisabled.startup.value.disabledByUser = true;
+    Check(windowsDisabled.service.Restore() && !windowsDisabled.service.State().preferences.autostart &&
+          windowsDisabled.startup.writes == 0, "Windows startup settings override the registered command");
+    Check(windowsDisabled.service.SetAutostart(true) && SameStartupEntry(windowsDisabled.startup.value, enabled),
+          "explicit enable restores a Windows-disabled command");
+
     Fixture preferences;
-    Check(Preferences{}.autostart && preferences.service.LoadPreferences() &&
-          preferences.service.State().preferences.autostart && preferences.startup.writes == 0,
-          "新配置默认开启意图不在只读加载阶段丢失");
+    Check(!Preferences{}.autostart && preferences.service.LoadPreferences() &&
+          !preferences.service.State().preferences.autostart && preferences.startup.writes == 0,
+          "new profile defaults to manual startup");
     for (const bool intent : {false, true}) {
         Fixture existing;
-        existing.file.value = {ReadStatus::Loaded, EncodePreferences({"en", false, intent})};
+        existing.file.value = {ReadStatus::Loaded, EncodePreferences(Settings("en", false, intent))};
         const auto before = existing.file.value.bytes;
         Check(existing.service.LoadPreferences() && existing.service.State().preferences.autostart == intent,
               "只读配置加载保留已保存的自启意图");
@@ -121,29 +139,29 @@ void VerifyFirstRunAutostart() {
 
     Fixture appeared;
     Check(appeared.service.LoadPreferences(), "读取尚不存在的配置");
-    appeared.file.value = {ReadStatus::Loaded, EncodePreferences({"en", false, false})};
+    appeared.file.value = {ReadStatus::Loaded, EncodePreferences(Settings("en", false, false))};
     const auto before = appeared.file.value.bytes;
     Check(appeared.service.Restore() && appeared.startup.writes == 0 && appeared.file.writes == 0 &&
           appeared.file.value.bytes == before && !appeared.service.State().preferences.autostart &&
-          appeared.service.State().preferences.language == "en" && !appeared.runtime,
+          appeared.service.State().preferences.language == "en",
           "异步恢复前出现的已有关闭配置不能被默认值覆盖");
 }
 void VerifyAutostartInitializationFailures() {
     Fixture writeFailure;
     writeFailure.startup.failWrite = 1;
-    Check(!writeFailure.service.Restore() && !writeFailure.startup.value.exists &&
+    Check(writeFailure.service.Load() && !writeFailure.service.SetAutostart(true) && !writeFailure.startup.value.exists &&
           !writeFailure.service.State().preferences.autostart && writeFailure.file.writes == 0 &&
           writeFailure.service.State().error == "autostart-write",
           "首次部分写入失败回滚且不保存开启");
     Fixture saveFailure;
     saveFailure.file.fail = true;
-    Check(!saveFailure.service.Restore() && !saveFailure.startup.value.exists &&
+    Check(saveFailure.service.Load() && !saveFailure.service.SetAutostart(true) && !saveFailure.startup.value.exists &&
           !saveFailure.service.State().preferences.autostart && saveFailure.file.value.status == ReadStatus::Missing &&
           saveFailure.service.State().error == "preferences-save",
           "首次保存失败恢复原系统状态并保留错误");
     Fixture ignoredWrite;
     ignoredWrite.startup.ignoreWrite = 1;
-    Check(!ignoredWrite.service.Restore() && !ignoredWrite.service.State().preferences.autostart &&
+    Check(ignoredWrite.service.Load() && !ignoredWrite.service.SetAutostart(true) && !ignoredWrite.service.State().preferences.autostart &&
           ignoredWrite.file.writes == 0 && ignoredWrite.service.State().error == "autostart-write",
           "写入返回成功但读回不符不能报告已启用");
     Fixture readFailure;
@@ -154,15 +172,17 @@ void VerifyAutostartInitializationFailures() {
     Fixture rollbackFailure;
     rollbackFailure.file.fail = true;
     rollbackFailure.startup.ignoreWrite = 2;
-    Check(!rollbackFailure.service.Restore() && rollbackFailure.service.State().preferences.autostart &&
+    Check(rollbackFailure.service.Load() && !rollbackFailure.service.SetAutostart(true) && rollbackFailure.service.State().preferences.autostart &&
           rollbackFailure.service.State().error == "autostart-rollback",
           "首次回滚失败必须返回系统实际残留的开启状态");
     Fixture appearedDuringWrite;
-    const auto disabled = EncodePreferences({"en", false, false});
+    appearedDuringWrite.startup.value = EnabledStartupEntry(L"\"C:\\Program Files\\Lume\\lume.exe\" -tray-only");
+    const auto original = appearedDuringWrite.startup.value;
+    const auto disabled = EncodePreferences(Settings("en", false, false));
     appearedDuringWrite.startup.onWrite = [&] {
         appearedDuringWrite.file.value = {ReadStatus::Loaded, disabled};
     };
-    Check(!appearedDuringWrite.service.Restore() && !appearedDuringWrite.startup.value.exists &&
+    Check(!appearedDuringWrite.service.Restore() && SameStartupEntry(appearedDuringWrite.startup.value, original) &&
           appearedDuringWrite.file.writes == 0 && appearedDuringWrite.file.value.bytes == disabled &&
           !appearedDuringWrite.service.State().error.empty(),
           "注册期间出现的已保存关闭必须保留并回滚默认注册");
@@ -190,7 +210,7 @@ void VerifyLegacyStartupMigration() {
           "首次默认开启将同目录旧版入口迁移为当前原生命令");
     for (const bool intent : {false, true}) {
         Fixture existing;
-        existing.file.value = {ReadStatus::Loaded, EncodePreferences({"en", false, intent})};
+        existing.file.value = {ReadStatus::Loaded, EncodePreferences(Settings("en", false, intent))};
         existing.startup.value = legacy;
         Check(existing.service.Load() && existing.service.State().preferences.autostart,
               "只读加载报告旧版入口仍然真实启用");
@@ -200,13 +220,14 @@ void VerifyLegacyStartupMigration() {
               "恢复保留已保存意图：关闭删除旧入口，开启迁移到原生命令");
     }
     Fixture nativeDisabled;
-    nativeDisabled.file.value = {ReadStatus::Loaded, EncodePreferences({"zh-CN", true, false})};
+    nativeDisabled.file.value = {ReadStatus::Loaded, EncodePreferences(Settings("zh-CN", true, false))};
     nativeDisabled.startup.value = native;
     Check(nativeDisabled.service.Load() && nativeDisabled.service.Restore() &&
-          !nativeDisabled.startup.value.exists && !nativeDisabled.service.State().preferences.autostart,
-          "已保存关闭也清理本实例原生命令，不能被实际读取覆盖关闭意图");
+          nativeDisabled.startup.value.exists && nativeDisabled.service.State().preferences.autostart &&
+          nativeDisabled.startup.writes == 0,
+          "an existing Windows startup choice survives a preview upgrade");
     Fixture preserveIntent;
-    preserveIntent.file.value = {ReadStatus::Loaded, EncodePreferences({"zh-CN", true, false})};
+    preserveIntent.file.value = {ReadStatus::Loaded, EncodePreferences(Settings("zh-CN", true, false))};
     preserveIntent.startup.value = legacy;
     Check(preserveIntent.service.Load() && preserveIntent.service.SetLanguage("en") &&
           !DecodePreferences(preserveIntent.file.value.bytes).preferences.autostart &&
@@ -232,7 +253,7 @@ void VerifyLegacyStartupMigration() {
     for (const auto* command : {L"\"D:\\lume\\lume.exe\" -tray-only",
                                 L"\"C:\\Old\\LumeShell.exe\" --tray-only"}) {
         Fixture otherInstallation;
-        otherInstallation.file.value = {ReadStatus::Loaded, EncodePreferences({"zh-CN", true, false})};
+        otherInstallation.file.value = {ReadStatus::Loaded, EncodePreferences(Settings("zh-CN", true, false))};
         otherInstallation.startup.value = EnabledStartupEntry(command);
         Check(otherInstallation.service.Load() && otherInstallation.service.State().preferences.autostart &&
               otherInstallation.service.State().error == "autostart-conflict" &&
@@ -252,8 +273,8 @@ void VerifyLegacyStartupMigration() {
 }
 void VerifyConcurrentAutostartIntent() {
     const auto legacy = EnabledStartupEntry(L"\"C:\\Program Files\\Lume\\lume.exe\" -tray-only");
-    const auto enabledPreferences = EncodePreferences({"zh-CN", true, true});
-    const auto disabledPreferences = EncodePreferences({"en", false, false});
+    const auto enabledPreferences = EncodePreferences(Settings("zh-CN", true, true));
+    const auto disabledPreferences = EncodePreferences(Settings("en", false, false));
     Fixture beforeRestore;
     beforeRestore.file.value = {ReadStatus::Loaded, enabledPreferences};
     beforeRestore.startup.value = legacy;
@@ -278,16 +299,16 @@ void VerifyConcurrentAutostartIntent() {
     partialException.startup.onWrite = [&] {
         if (partialException.startup.writes == 1) throw std::runtime_error("模拟部分写入异常");
     };
-    Check(!partialException.service.Restore() && !partialException.startup.value.exists &&
+    Check(partialException.service.Load() && !partialException.service.SetAutostart(true) && !partialException.startup.value.exists &&
           !partialException.service.State().preferences.autostart &&
           partialException.service.State().error == "autostart-write",
           "部分写入抛异常仍需系统读回并回滚");
 }
 void VerifyConcurrentStartupRemoval() {
     Fixture removed;
-    removed.file.value = {ReadStatus::Loaded, EncodePreferences({"zh-CN", true, true})};
+    removed.file.value = {ReadStatus::Loaded, EncodePreferences(Settings("zh-CN", true, true))};
     removed.startup.value = EnabledStartupEntry(L"\"C:\\Program Files\\Lume\\lume.exe\" -tray-only");
-    const auto disabled = EncodePreferences({"en", false, false});
+    const auto disabled = EncodePreferences(Settings("en", false, false));
     removed.startup.onWrite = [&] {
         if (removed.startup.writes == 1) {
             removed.startup.value = {};
@@ -301,10 +322,10 @@ void VerifyConcurrentStartupRemoval() {
 }
 void VerifyConcurrentUnrelatedPreferences() {
     Fixture changed;
-    changed.file.value = {ReadStatus::Loaded, EncodePreferences({"zh-CN", true, true})};
+    changed.file.value = {ReadStatus::Loaded, EncodePreferences(Settings("zh-CN", true, true))};
     const auto legacy = EnabledStartupEntry(L"\"C:\\Program Files\\Lume\\lume.exe\" -tray-only");
     changed.startup.value = legacy;
-    const auto updated = EncodePreferences({"en", false, true});
+    const auto updated = EncodePreferences(Settings("en", false, true));
     changed.startup.onWrite = [&] { changed.file.value = {ReadStatus::Loaded, updated}; };
     Check(!changed.service.Restore() && changed.file.value.bytes == updated && changed.file.writes == 0 &&
           SameStartupEntry(changed.startup.value, legacy) && changed.service.State().error == "preferences-save",
@@ -343,23 +364,23 @@ void VerifyPersistentRuntimeMismatch() {
     mismatch.FailRollback();
     const auto calls = mismatch.calls;
     Check(mismatch.service.SetLanguage("en") && mismatch.runtime == false &&
-          mismatch.service.State().preferences.language == "en" && mismatch.service.State().preferences.balancedMode &&
-          mismatch.service.State().error == "balanced-rollback",
+          mismatch.service.State().preferences.language == "en" && (mismatch.service.State().preferences.performanceSettings.fullscreenBehavior == "pause") &&
+          mismatch.service.State().error == "performance-rollback",
           "successful language save cannot hide an unresolved runtime mismatch");
-    Check(mismatch.service.BeginCheck() && mismatch.service.State().error == "balanced-rollback",
+    Check(mismatch.service.BeginCheck() && mismatch.service.State().error == "performance-rollback",
           "starting an update check preserves the independent runtime error");
     mismatch.service.FinishCheck({{"current", CurrentVersion, 0}, {}});
-    Check(mismatch.service.State().update.status == "current" && mismatch.service.State().error == "balanced-rollback",
+    Check(mismatch.service.State().update.status == "current" && mismatch.service.State().error == "performance-rollback",
           "successful update check cannot hide an unresolved runtime mismatch");
     Check(mismatch.service.BeginCheck(), "start failed update check with an existing runtime mismatch");
     mismatch.service.FinishCheck({{"error", {}, 0}, "update-offline"});
-    Check(mismatch.service.State().error == "balanced-rollback", "unrelated failure cannot replace the runtime diagnosis");
-    Check(mismatch.service.SetAutostart(true) && mismatch.service.State().error == "balanced-rollback",
+    Check(mismatch.service.State().error == "performance-rollback", "unrelated failure cannot replace the runtime diagnosis");
+    Check(mismatch.service.SetAutostart(true) && mismatch.service.State().error == "performance-rollback",
           "successful startup transaction cannot clear a runtime mismatch");
-    Check(mismatch.service.Load() && mismatch.service.State().error == "balanced-rollback" && mismatch.calls == calls,
+    Check(mismatch.service.Load() && mismatch.service.State().error == "performance-rollback" && mismatch.calls == calls,
           "reloading preferences is not confirmation of the runtime policy");
     mismatch.failAll = true;
-    Check(!mismatch.service.Restore() && mismatch.service.State().error == "balanced-rollback",
+    Check(!mismatch.service.Restore() && mismatch.service.State().error == "performance-rollback",
           "unsuccessful restore keeps an existing runtime mismatch");
     mismatch.failAll = false;
     Check(mismatch.service.Restore() && mismatch.runtime == true && mismatch.service.State().error.empty(),
@@ -376,17 +397,17 @@ void VerifyPersistentRuntimeMismatch() {
     Check(unknown.service.Load(), "load unknown runtime fixture");
     unknown.failAll = true;
     unknown.unknownOnFailure = true;
-    Check(!unknown.service.Restore() && !unknown.runtime && unknown.service.State().error == "balanced-runtime",
+    Check(!unknown.service.Restore() && !unknown.runtime && unknown.service.State().error == "performance-runtime",
           "failed restore leaves runtime unknown rather than implicitly confirmed");
-    Check(unknown.service.SetLanguage("en") && unknown.service.State().error == "balanced-runtime" &&
+    Check(unknown.service.SetLanguage("en") && unknown.service.State().error == "performance-runtime" &&
           !unknown.runtime, "unrelated save cannot clear unknown runtime state");
-    Check(unknown.service.BeginCheck() && unknown.service.State().error == "balanced-runtime",
+    Check(unknown.service.BeginCheck() && unknown.service.State().error == "performance-runtime",
           "update checking preserves unknown runtime state");
     unknown.service.FinishCheck({{"current", CurrentVersion, 0}, {}});
-    Check(unknown.service.State().error == "balanced-runtime", "current version cannot confirm unknown runtime state");
+    Check(unknown.service.State().error == "performance-runtime", "current version cannot confirm unknown runtime state");
     unknown.failAll = false;
     Check(unknown.service.SetBalancedMode(false) && unknown.runtime == false &&
-          !unknown.service.State().preferences.balancedMode && unknown.service.State().error.empty(),
+          (unknown.service.State().preferences.performanceSettings.fullscreenBehavior == "ignore") && unknown.service.State().error.empty(),
           "successful explicit apply and persistence resolve unknown runtime state");
 
     RuntimeFixture restoredByRollback;
@@ -425,32 +446,32 @@ int main(int argc, char** argv) {
     Fixture f;
     Check(f.service.Load(), "small-file load succeeds before restoring runtime");
     Check(f.calls == 0 && f.startup.writes == 0 && f.file.writes == 0, "load is strictly read-only");
-    Check(f.service.State().preferences.language == "zh-CN" && f.service.State().preferences.balancedMode,
+    Check(f.service.State().preferences.language == "zh-CN" && (f.service.State().preferences.performanceSettings.fullscreenBehavior == "pause"),
           "Chinese and balanced mode defaults");
-    Check(f.service.Restore() && f.calls == 1 && f.startup.writes == 1 && f.file.writes == 1,
-          "首次恢复应用均衡模式并完成默认自启事务");
+    Check(f.service.Restore() && f.calls == 1 && f.startup.writes == 0 && f.file.writes == 0,
+          "first restore applies performance preferences without registering startup");
     Check(f.service.SetLanguage("en"), "persist language");
     Check(f.service.SetBalancedMode(false) && !f.runtime, "persist balanced mode and apply runtime");
     Service reloaded(f.file, f.startup, L"C:\\Program Files\\Lume\\LumeShell.exe", {});
     Check(reloaded.Load() && reloaded.State().preferences.language == "en" &&
-          !reloaded.State().preferences.balancedMode, "preferences round trip");
+          (reloaded.State().preferences.performanceSettings.fullscreenBehavior == "ignore"), "preferences round trip");
     Check(!f.service.SetLanguage("fr") && f.service.State().error == "language-invalid", "backend validates language enum");
     const auto saved = f.file.value.bytes;
     f.file.fail = true;
     Check(!f.service.SetLanguage("zh-CN") && f.service.State().preferences.language == "en" &&
           f.file.value.bytes == saved, "language save failure preserves file and snapshot");
     Check(!f.service.SetBalancedMode(true) && !f.runtime &&
-          !f.service.State().preferences.balancedMode && f.service.State().error == "preferences-save",
+          (f.service.State().preferences.performanceSettings.fullscreenBehavior == "ignore") && f.service.State().error == "preferences-save",
           "balanced persistence failure rolls runtime back");
     f.file.fail = false;
     f.failCall = f.calls + 1;
     Check(!f.service.SetBalancedMode(true) && !f.runtime &&
-          f.service.State().error == "balanced-runtime" && f.file.value.bytes == saved,
+          f.service.State().error == "performance-runtime" && f.file.value.bytes == saved,
           "partial runtime failure rolls back without persisting");
     f.failCall = 0;
     f.file.fail = true;
     f.failCall = f.calls + 2;
-    Check(!f.service.SetBalancedMode(true) && f.service.State().error == "balanced-rollback", "rollback failure is explicit");
+    Check(!f.service.SetBalancedMode(true) && f.service.State().error == "performance-rollback", "rollback failure is explicit");
 
     for (const auto& body : {
         std::string("{"), std::string(R"({"version":99,"language":"en","balancedMode":false,"autostart":true})"),
@@ -468,7 +489,7 @@ int main(int argc, char** argv) {
     }
     Fixture external;
     Check(external.service.Load(), "load new preferences");
-    external.file.value = {ReadStatus::Loaded, R"({"version":6})"};
+    external.file.value = {ReadStatus::Loaded, R"({"version":7})"};
     Check(!external.service.SetLanguage("en") && external.file.writes == 0 &&
           external.service.State().error == "preferences-version", "revalidate externally upgraded file before every save");
 
@@ -562,7 +583,7 @@ int main(int argc, char** argv) {
           "1.1.5 preferences allow saving the new update reminder choice");
     const auto upgraded = DecodePreferences(previousRelease.file.value.bytes);
     Check(upgraded.error.empty() && upgraded.preferences.language == "zh-TW" &&
-          !upgraded.preferences.balancedMode && !upgraded.preferences.autostart &&
+          (upgraded.preferences.performanceSettings.fullscreenBehavior == "ignore") && !upgraded.preferences.autostart &&
           upgraded.preferences.wallpaperDirectory == "D:/Wallpapers" &&
           upgraded.preferences.interfaceScale == 62 && upgraded.preferences.uiTheme == "light-blue" &&
           upgraded.preferences.gamePrograms == std::vector<std::string>{"C:/Games/Example.exe"} &&

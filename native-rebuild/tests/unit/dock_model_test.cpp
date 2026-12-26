@@ -274,6 +274,21 @@ int main() {
         const auto both = DockItemsFor(old, {}, {}, key);
         Check(both.size() == 6 && both[3].kind == Kind::Separator && both[4].kind == Kind::NotificationArea &&
               both[5].kind == Kind::SystemTray, "older preferences show the two separate system icons by default");
+        Check(!old.statusBar && old.statusBarReserve && !old.statusBarAllDisplays,
+              "older profiles retain Dock layout and do not unexpectedly enable a status bar");
+        old.replaceTaskbar = true;
+        Check(Encode(old, encoded) && Decode(encoded, reopened, key) && !reopened.statusBar && reopened.ShowStatusBar(),
+              "replacement follows configuration without pinning an override");
+        reopened.enabled = false;
+        Check(!reopened.ShowStatusBar(), "disabled Dock has no status bar");
+        old.statusBar = false;
+        Check(Encode(old, encoded) && Decode(encoded, reopened, key) && !reopened.ShowStatusBar(),
+              "explicit off survives restart during replacement");
+        old.replaceTaskbar = false;
+        old.statusBar=true; old.statusBarReserve=false; old.statusBarAllDisplays=true;
+        Check(Encode(old, encoded) && Decode(encoded, reopened, key) && reopened.ShowStatusBar() &&
+              !reopened.statusBarReserve && reopened.statusBarAllDisplays,
+              "status bar appearance and monitor policy restore across launches");
         old.showNotificationArea = false;
         Check(Encode(old, encoded) && Decode(encoded, reopened, key) && !reopened.showNotificationArea && reopened.controlCenter &&
               DockItemsFor(reopened, {}, {}, key).size() == 5, "the tray can be hidden across restarts without hiding Control Center");

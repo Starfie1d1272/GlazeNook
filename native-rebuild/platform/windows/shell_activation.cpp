@@ -38,6 +38,8 @@ ShellLaunch ParseShellLaunch(const std::vector<std::wstring>& arguments) {
     if (arguments.empty()) return {ShellLaunchKind::Interactive, {}};
     if (arguments.size() == 1 && (arguments[0] == L"--tray-only" || arguments[0] == L"-tray-only"))
         return {ShellLaunchKind::TrayOnly, {}};
+    if (arguments.size() == 1 && arguments[0] == L"--prepare-uninstall")
+        return {ShellLaunchKind::PrepareUninstall, {}};
     if (arguments.size() == 2 && arguments[0] == L"--login-callback" && IsLoginActivationUri(arguments[1]))
         return {ShellLaunchKind::LoginCallback, arguments[1]};
     return {};

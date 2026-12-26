@@ -1,4 +1,5 @@
 #include "platform/windows/desktop_icons/desktop_icons_port.h"
+#include "platform/windows/desktop_icons/desktop_visibility_ownership.h"
 #include <commctrl.h>
 #include <objbase.h>
 #include <cstdlib>
@@ -107,6 +108,19 @@ int main(int argc, char** argv) {
           "hidden list exposes shell blank area for double-click restore");
     Check(SetDesktopIconsVisible(target, true, cancelled) == DesktopVisibilityResult::Applied &&
           ObserveDesktopIcons(target).visible, "native restore confirmed");
+    // Simulate an explicit Glimm show on a desktop hidden by Explorer before
+    // it was ever touched. Restoration targets the observed original false.
+    Check(SetDesktopIconsVisible(target, false) == DesktopVisibilityResult::Applied,
+          "fixture starts with native icons intentionally hidden");
+    DesktopVisibilityOwnership ownership;
+    ownership.Request(ObserveDesktopIcons(target).visible);
+    Check(SetDesktopIconsVisible(target, true) == DesktopVisibilityResult::Applied,
+          "explicit show on the privately hidden list");
+    ownership.Request(ObserveDesktopIcons(target).visible);
+    Check(ownership.Original().has_value() && !*ownership.Original(),
+          "another visibility request does not overwrite original hidden state");
+    Check(ownership.Restore(target) && !ObserveDesktopIcons(target).visible,"restore retains Explorer's original hidden state");
+    Check(SetDesktopIconsVisible(target,true)==DesktopVisibilityResult::Applied,"restore fixture");
     CloseHandle(cancelled);
     DestroyWindow(host);
     Check(!ValidDesktopIconsTarget(target) && !ObserveDesktopIcons(target).available &&

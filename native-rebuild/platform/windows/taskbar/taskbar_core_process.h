@@ -40,6 +40,9 @@ struct TaskbarCoreProcessApi {
     // Optional synthetic failure input for isolated lifecycle tests. The
     // production default reads only dialogs owned by the verified child PID.
     std::function<taskbar::Error(DWORD)> readDialogFailure;
+    // Isolated lifecycle fixtures may provide a shell-readiness observation.
+    // Production always checks the actual desktop and taskbar XAML island.
+    std::function<bool()> shellReady;
 };
 // Owns only a prepared child process and its kill-on-close job. The production
 // taskbar port supplies the pinned-payload verifier; tests supply an isolated

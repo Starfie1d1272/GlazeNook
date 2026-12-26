@@ -606,7 +606,7 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
     },
     // Creates diagnostics or opens the log folder and official troubleshooting guide.
     diagnosticReport(action, note = "") {
-      if (!["create", "open-logs", "copy", "self-check", "open-help"].includes(action) || typeof note !== "string" || note.length > 1000 ||
+      if (!["create", "open-logs", "copy", "self-check", "open-help", "open-releases"].includes(action) || typeof note !== "string" || note.length > 1000 ||
           typeof webview?.postMessage !== "function") return false;
       try {
         webview.postMessage({version: 1, scope: "diagnostic-report", action, note});
@@ -724,7 +724,7 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
             (action==='material' && materials.includes(value)) ||
             (action==='shortcut' && validRadialShortcut(value)))))) ||
         (kind === 'dock' && ((parts.length===2 && action==='reset') ||
-          (parts.length===3 && ((['enabled','reflection','showRunning','runningPreview','animation','animateRestore','animateLaunch','animateClose','showStartMenu','launchpadEnabled','systemTray','showNotificationArea','replaceTaskbar','reserveWorkArea','summonEnabled','summonCapture'].includes(action) && typeof value==='boolean') ||
+          (parts.length===3 && ((['enabled','reflection','showRunning','runningPreview','animation','animateRestore','animateLaunch','animateClose','showStartMenu','launchpadEnabled','systemTray','showNotificationArea','replaceTaskbar','reserveWorkArea','statusBar','statusBarReserve','statusBarAllDisplays','summonEnabled','summonCapture'].includes(action) && typeof value==='boolean') ||
             (action==='screen' && integerIn(value,0,64)) ||
             (action==='summonMode' && validDockSummonMode(value)) ||
             (action==='summonShortcut' && validDockSummonShortcut(value)) ||

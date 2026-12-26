@@ -208,6 +208,12 @@ int main() {
     preferences.enabled = true;
     preferences.enableAutoHide = false;
     preferences.manuallyHidden = true;
+    ShowWindow(list,SW_HIDE);
+    Check(WithPump([&] { return runtime.Start(preferences, callbacks); }) && !IsWindowVisible(list),
+          "a pre-hidden native desktop can attach without a visibility mutation");
+    Check(WithPump([&] { return runtime.Stop(); }) && !IsWindowVisible(list),
+          "shutdown leaves an untouched hidden desktop hidden");
+    ShowWindow(list,SW_SHOWNA);
     for (unsigned cycle = 0; cycle < 16; ++cycle) {
         Check(WithPump([&] { return runtime.Start(preferences, callbacks); }), "start actual worker and input registration");
         const auto state = runtime.Snapshot();

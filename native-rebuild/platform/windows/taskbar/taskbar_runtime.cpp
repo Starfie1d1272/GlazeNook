@@ -124,6 +124,7 @@ struct TaskbarRuntime::Impl {
         unsigned failures = 0;
         ULONGLONG due = 0;
         bool settle = false;
+        ULONGLONG lastDiscoveryWake = 0;
         for (;;) {
             std::optional<taskbar::Preferences> request;
             bool stop = false, demand = false, reveal = false;
@@ -210,8 +211,6 @@ struct TaskbarRuntime::Impl {
                 // classic accent maintained, as the 1.0.1 helper did.
                 if (state.running && state.mode == taskbar::Mode::Classic && state.transparencyRequested)
                     due = GetTickCount64() + ClassicMaintainMs;
-                if (state.hideApplied && state.fullyHidden)
-                    due = GetTickCount64() + ClassicMaintainMs;
                 // Periodic readback also covers an external change without a
                 // shell event, without retrying terminal transparency failures.
                 if (state.running || state.hideApplied) {
@@ -243,12 +242,19 @@ struct TaskbarRuntime::Impl {
                     // events themselves. Those events must not restart its
                     // backoff or turn the bounded retries into a tight loop.
                     // Framework and access failures require an explicit request.
+                    const auto after = GetTickCount64();
+                    const bool shellReturned = state.error == taskbar::Error::Discover &&
+                        change == TaskbarWatch::Change::ShellReadyCandidate &&
+                        after - lastDiscoveryWake >= 1000;
+                    if (shellReturned) lastDiscoveryWake = after;
                     if (change != TaskbarWatch::Change::None &&
                         !taskbar::RequiresExplicitRetry(state.error) &&
-                        (!failures || change == TaskbarWatch::Change::Environment)) {
+                        (!failures || change == TaskbarWatch::Change::Environment || shellReturned)) {
+                        // A shell readiness event can shorten a discovery wait
+                        // only. Never reset backoff for a failing cosmetic core
+                        // or appearance write just because a tray redraws.
                         if (change == TaskbarWatch::Change::Environment) failures = 0;
                         settle = false;
-                        const auto after = GetTickCount64();
                         if (!due || due > after + 50) due = after + 50;
                     }
                 } else {

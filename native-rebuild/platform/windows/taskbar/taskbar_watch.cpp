@@ -55,13 +55,14 @@ void CALLBACK TaskbarWatch::EventProc(HWINEVENTHOOK, DWORD event, HWND window, L
     if (event == EVENT_SYSTEM_FOREGROUND) { changed(); return; }
     if (object != OBJID_WINDOW || !window) return;
     const auto root = GetAncestor(window, GA_ROOT);
-    if ((event == EVENT_OBJECT_LOCATIONCHANGE || event == EVENT_OBJECT_STATECHANGE) &&
-        (root ? root : window) == GetForegroundWindow()) {
-        changed(); return;
-    }
     wchar_t name[64]{};
-    if (GetClassNameW(root ? root : window, name, 64) &&
-        (!wcscmp(name, L"Shell_TrayWnd") || !wcscmp(name, L"Shell_SecondaryTrayWnd")))
-        changed();
+    if (!GetClassNameW(root ? root : window, name, 64)) return;
+    const bool tray = !wcscmp(name, L"Shell_TrayWnd") || !wcscmp(name, L"Shell_SecondaryTrayWnd");
+    const bool desktop = !wcscmp(name, L"Progman") || !wcscmp(name, L"WorkerW");
+    if ((tray || desktop) && (event == EVENT_OBJECT_CREATE || event == EVENT_OBJECT_SHOW ||
+                              event == EVENT_OBJECT_LOCATIONCHANGE || event == EVENT_OBJECT_STATECHANGE)) {
+        if (current_->change_ != Change::Environment) current_->change_ = Change::ShellReadyCandidate;
+    } else if (tray || ((event == EVENT_OBJECT_LOCATIONCHANGE || event == EVENT_OBJECT_STATECHANGE) &&
+                        (root ? root : window) == GetForegroundWindow())) changed();
 }
 }  // namespace lume::platform::windows

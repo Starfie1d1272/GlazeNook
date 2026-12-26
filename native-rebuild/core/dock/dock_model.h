@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,6 +71,9 @@ struct Preferences {
     bool showNotificationArea = true;
     bool replaceTaskbar = false;
     bool reserveWorkArea = false;
+    std::optional<bool> statusBar;
+    bool ShowStatusBar() const { return enabled && statusBar.value_or(replaceTaskbar); }
+    bool statusBarReserve = true, statusBarAllDisplays = false;
     bool showRunning = true;   // separate running-app section; pinned running state is retained
     bool runningPreview = false;
     bool animation = false, animateRestore = true, animateLaunch = true, animateClose = true;
